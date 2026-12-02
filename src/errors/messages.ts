@@ -1,0 +1,61 @@
+import type { Issue } from '../core/validate';
+import { BANNER_SEVERITY, type AppError, type BannerCode } from './appError';
+
+// All user-facing message text lives here, so it can be reviewed in one place.
+
+type NoParams = Record<never, never>;
+
+interface BannerParams {
+  'E-RENDER-FAIL': NoParams;
+  'E-EXPORT-FAIL': NoParams;
+  'E-UNEXPECTED': NoParams;
+  'W-CLIPPING': { overDb: number };
+  'I-EXPORTED': { fileName: string; bytes: number; sampleRate: number; bitDepth: number };
+}
+
+const BANNERS: { [C in BannerCode]: (p: BannerParams[C]) => { title: string; message: string } } = {
+  'E-RENDER-FAIL': () => ({
+    title: 'Sound not created',
+    message: "Couldn't create this sound. Try changing a setting or loading the Default preset.",
+  }),
+  // The MVP has no sample rate or bit depth controls, so this does not suggest lowering them.
+  'E-EXPORT-FAIL': () => ({
+    title: 'Export failed',
+    message: "Couldn't save the WAV file. Try again.",
+  }),
+  // The MVP cannot save patch files, so this does not suggest saving one.
+  'E-UNEXPECTED': () => ({
+    title: 'Unexpected problem',
+    message: 'Something went wrong. Your current sound is still here. If the problem continues, reload the page.',
+  }),
+  'W-CLIPPING': ({ overDb }) => ({
+    title: 'Sound is too loud',
+    message: `This sound is too loud and will be distorted (peak ${overDb.toFixed(1)} dB over the limit).`,
+  }),
+  'I-EXPORTED': ({ fileName, bytes, sampleRate, bitDepth }) => ({
+    title: 'Export complete',
+    message: `Saved ${fileName} (${(bytes / 1024).toFixed(1)} KB, ${sampleRate} Hz, ${bitDepth}-bit).`,
+  }),
+};
+
+export function banner<C extends BannerCode>(
+  code: C,
+  params: BannerParams[C],
+  extra: Pick<AppError, 'details' | 'actions'> = {},
+): AppError {
+  return { code, severity: BANNER_SEVERITY[code], ...BANNERS[code](params), ...extra };
+}
+
+export function fieldMessage({ code, params }: Issue): string {
+  if (code === 'nyquist') {
+    return `At ${params.sampleRate} Hz, frequency must be below ${params.limit} Hz. Lower this value or choose a higher sample rate.`;
+  }
+  return `Enter a value between ${params.min} and ${params.max}${params.unit ? ` ${params.unit}` : ''}.`;
+}
+
+export const FIX_FIELDS_FIRST = 'Fix the highlighted fields first.';
+
+export const BROWSER_UNSUPPORTED = {
+  message: 'MagpieSfx needs a current version of Chrome or Firefox on a desktop computer to make and save sounds.',
+  browsers: ['Google Chrome (current version, desktop)', 'Mozilla Firefox (current version, desktop)'],
+};

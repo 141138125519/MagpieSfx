@@ -1,0 +1,14 @@
+{
+  "schemaVersion": 1,
+  "name": "Default",
+  "appVersion": "0.1.0",
+  "seed": 1,
+  "duration": 0.5,
+  "export": { "sampleRate": 44100, "bitDepth": 16 },
+  "oscillators": [
+    { "waveform": "sine", "frequency": 440, "detune": 0, "gain": 0.8 }
+  ],
+  "noise": { "type": "white", "gain": 0 },
+  "modulation": [],
+  "effects": []
+}
