@@ -1,0 +1,16 @@
+export interface Limit {
+  min: number;
+  max: number;
+  unit: string;
+}
+
+export const LIMITS = {
+  duration: { min: 0.01, max: 5, unit: 's' },
+  frequency: { min: 20, max: 20000, unit: 'Hz' },
+  detune: { min: -1200, max: 1200, unit: 'cents' },
+  gain: { min: 0, max: 1, unit: '' },
+} as const satisfies Record<string, Limit>;
+
+export const NAME_MAX_LENGTH = 60;
+export const SEED_MAX = 4294967295;
+export const MAX_OSCILLATORS = 4;
