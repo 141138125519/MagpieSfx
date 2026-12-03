@@ -44,6 +44,13 @@ class FakeContext {
     this.gains.push(node);
     return node;
   };
+  noises: FakeNode[] = [];
+  createBuffer = vi.fn(() => ({ copyToChannel: vi.fn() }));
+  createBufferSource = () => {
+    const node = new FakeNode();
+    this.noises.push(node);
+    return node;
+  };
   createOscillator = () => {
     const node = new FakeNode();
     this.oscillators.push(node);
@@ -105,6 +112,23 @@ describe('LivePlayer', () => {
     expect(ended).not.toHaveBeenCalled();
     oscillator(1).dispatchEvent(new Event('ended'));
     expect(ended).toHaveBeenCalledTimes(1);
+  });
+
+  it('makes no noise at volume 0', async () => {
+    await new LivePlayer().play(patch, ended);
+    expect(context().createBuffer).not.toHaveBeenCalled();
+    expect(context().noises).toHaveLength(0);
+  });
+
+  it('plays every source for the same time, with noise at the export rate', async () => {
+    const tone = patch.oscillators[0]!;
+    const full: Patch = { ...patch, oscillators: [tone, tone, tone, tone], noise: { type: 'pink', gain: 0.5 } };
+    await new LivePlayer().play(full, ended);
+    expect(context().createBuffer).toHaveBeenCalledWith(1, 22050, 44100);
+    const sources = [...context().oscillators, ...context().noises];
+    expect(sources).toHaveLength(5);
+    expect(new Set(sources.map((s) => String([s.start.mock.calls, s.stop.mock.calls]))).size).toBe(1);
+    expect(context().gains.slice(2).map((g) => g.gain.value)).toEqual([0.8, 0.8, 0.8, 0.8, 0.5]);
   });
 
   it('resumes a suspended context', async () => {
@@ -203,7 +227,7 @@ describe('preview actions', () => {
   describe('auto-play', () => {
     it('is off at first', () => {
       const { player, store } = setup();
-      store.setFrequency(500);
+      store.setOscillator(1, { frequency: 500 });
       vi.advanceTimersByTime(1000);
       expect(player.play).not.toHaveBeenCalled();
     });
@@ -211,7 +235,7 @@ describe('preview actions', () => {
     it('plays once, 150 ms after the last change', () => {
       const { player, store } = setup();
       store.setAutoPlay(true);
-      store.setFrequency(500);
+      store.setOscillator(1, { frequency: 500 });
       vi.advanceTimersByTime(100);
       store.setDuration(1);
       vi.advanceTimersByTime(149);
@@ -224,15 +248,26 @@ describe('preview actions', () => {
     it('ignores leaving a field without changing it', () => {
       const { player, store } = setup();
       store.setAutoPlay(true);
-      store.setFrequency(440);
+      store.setOscillator(1, { frequency: 440 });
       vi.advanceTimersByTime(1000);
       expect(player.play).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      ['an oscillator is added', (s: ReturnType<typeof createStore>) => s.addOscillator()],
+      ['noise is changed', (s: ReturnType<typeof createStore>) => s.setNoise({ gain: 0.3 })],
+    ])('plays when %s', (_name, act) => {
+      const { player, store } = setup();
+      store.setAutoPlay(true);
+      act(store);
+      vi.advanceTimersByTime(150);
+      expect(player.play).toHaveBeenCalledTimes(1);
     });
 
     it('stays quiet while a field is invalid', () => {
       const { player, store } = setup();
       store.setAutoPlay(true);
-      store.setFrequency(500);
+      store.setOscillator(1, { frequency: 500 });
       store.setFieldError('duration', 'bad');
       vi.advanceTimersByTime(1000);
       expect(player.play).not.toHaveBeenCalled();
@@ -244,7 +279,7 @@ describe('preview actions', () => {
     ])('cancels a waiting sound when %s', (_name, act) => {
       const { player, store } = setup();
       store.setAutoPlay(true);
-      store.setFrequency(500);
+      store.setOscillator(1, { frequency: 500 });
       act(store);
       vi.advanceTimersByTime(1000);
       expect(player.play).not.toHaveBeenCalled();

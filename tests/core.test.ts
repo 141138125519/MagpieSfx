@@ -108,10 +108,19 @@ describe('validatePatch', () => {
     expect(result.ok && result.patch).not.toHaveProperty('sparkle');
   });
 
+  it('accepts noise and checks its limits', () => {
+    const noise = (gain: number, type = 'pink') => issues({ ...minimal(), noise: { type, gain } });
+    expect(noise(0.5)).toEqual([]);
+    expect(noise(1)).toEqual([]);
+    expect(noise(1.1)).toEqual(['$.noise.gain range']);
+    expect(noise(-0.1)).toEqual(['$.noise.gain range']);
+    expect(noise(0.5, 'blue')).toEqual(['$.noise.type enum']);
+  });
+
   it('refuses v1 features rather than leaving them out of the sound', () => {
     expect(
-      issues({ ...minimal(), noise: { gain: 0.5 }, filter: {}, modulation: [{}], effects: [{}] }),
-    ).toEqual(['$.noise.gain unsupported', '$.filter unsupported', '$.modulation unsupported', '$.effects unsupported']);
+      issues({ ...minimal(), filter: {}, modulation: [{}], effects: [{}] }),
+    ).toEqual(['$.filter unsupported', '$.modulation unsupported', '$.effects unsupported']);
   });
 });
 

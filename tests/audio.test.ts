@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { frameCount, peakOf } from '../src/engine/offline';
+import { frameCount, peakOf } from '../src/engine/frames';
 import { encodeWav } from '../src/export/wav';
 
 describe('frameCount', () => {

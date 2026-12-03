@@ -69,6 +69,16 @@ fieldset,
   background: var(--panel);
 }
 
+.card {
+  margin-top: 0.75rem;
+  background: var(--bg);
+}
+
+.card legend h3 {
+  margin: 0;
+  font-size: 1rem;
+}
+
 .field {
   margin-top: 0.5rem;
 }
@@ -136,7 +146,7 @@ input[aria-invalid='true'] {
 }
 
 .unit {
-  width: 1.75rem;
+  width: 2.75rem;
 }
 
 .help {

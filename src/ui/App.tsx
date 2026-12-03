@@ -1,28 +1,21 @@
-import { useEffect, useState } from 'preact/hooks';
-import { LIMITS } from '../core/limits';
-import { WAVEFORMS, type Waveform } from '../core/types';
-import { checkDuration, checkFrequency } from '../core/validate';
+import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
+import { LIMITS, MAX_OSCILLATORS } from '../core/limits';
+import { checkDuration } from '../core/validate';
 import { MessageArea } from './components/MessageArea';
+import { NoisePanel } from './components/NoisePanel';
 import { NumberField } from './components/NumberField';
-import { fromLog, roundDuration, roundFrequency, toLog } from './numbers';
-import type { Store } from './store';
+import { OscillatorCard } from './components/OscillatorCard';
+import { roundDuration } from './numbers';
+import { oscillatorField, type Store } from './store';
 
-const WAVEFORM_LABELS: Record<Waveform, string> = {
-  sine: 'Sine',
-  square: 'Square',
-  sawtooth: 'Sawtooth',
-  triangle: 'Triangle',
-};
-
-const { frequency: FREQ, duration: DUR } = LIMITS;
+const { duration: DUR } = LIMITS;
 
 export function App({ store }: { store: Store }) {
   const [state, setState] = useState(store.get);
   useEffect(() => store.subscribe(() => setState(store.get())), [store]);
 
-  const { patch, revision, fieldErrors, busy, playing } = state;
+  const { patch, oscillatorIds, revision, fieldErrors, busy, playing } = state;
   const { sampleRate, bitDepth } = patch.export;
-  const oscillator = patch.oscillators[0];
   const blocked = Object.keys(fieldErrors).length > 0;
 
   async function onExport() {
@@ -46,7 +39,17 @@ export function App({ store }: { store: Store }) {
     return () => document.removeEventListener('keydown', onKeyDown);
   }, [store]);
 
-  if (!oscillator) return null; // The validator guarantees at least one oscillator.
+  // Focus has to wait until the new card is on the page, or the old one has gone.
+  const pendingFocus = useRef<string | null>(null);
+  useLayoutEffect(() => {
+    if (pendingFocus.current === null) return;
+    document.getElementById(pendingFocus.current)?.focus();
+    pendingFocus.current = null;
+  }, [oscillatorIds]);
+
+  function focusWaveform(id: number | null) {
+    if (id !== null) pendingFocus.current = oscillatorField(id, 'waveform');
+  }
 
   return (
     <div class="page">
@@ -57,52 +60,50 @@ export function App({ store }: { store: Store }) {
       <main>
         <MessageArea banners={state.banners} announcement={state.announcement} onDismiss={store.dismiss} />
 
-        <fieldset>
-          <legend>
-            <h2>Sound</h2>
-          </legend>
-          <div class="field">
-            <label for="waveform">Waveform</label>
-            <select
-              id="waveform"
-              aria-describedby="waveform-help"
-              value={oscillator.waveform}
-              onChange={(e) => store.setWaveform(e.currentTarget.value as Waveform)}
-            >
-              {WAVEFORMS.map((w) => (
-                <option key={w} value={w}>
-                  {WAVEFORM_LABELS[w]}
-                </option>
-              ))}
-            </select>
-            <p id="waveform-help" class="help">
-              The basic character of the sound, from smooth (sine) to buzzy (sawtooth).
-            </p>
-          </div>
+        <section class="panel" aria-labelledby="oscillators-heading">
+          <h2 id="oscillators-heading">Oscillators</h2>
+          {patch.oscillators.map((oscillator, index) => {
+            const id = oscillatorIds[index]!;
+            return (
+              <OscillatorCard
+                key={id}
+                id={id}
+                number={index + 1}
+                oscillator={oscillator}
+                sampleRate={sampleRate}
+                errors={fieldErrors}
+                canRemove={patch.oscillators.length > 1}
+                onChange={(change) => store.setOscillator(id, change)}
+                onError={store.setFieldError}
+                onRemove={() => focusWaveform(store.removeOscillator(id))}
+              />
+            );
+          })}
+          <button
+            id="add-oscillator"
+            type="button"
+            aria-disabled={patch.oscillators.length >= MAX_OSCILLATORS ? 'true' : undefined}
+            aria-describedby="add-oscillator-help"
+            onClick={() => focusWaveform(store.addOscillator())}
+          >
+            Add oscillator
+          </button>
+          <p id="add-oscillator-help" class="help">
+            Mix up to {MAX_OSCILLATORS} oscillators in one sound.
+            {patch.oscillators.length >= MAX_OSCILLATORS && ' Remove one to add another.'}
+          </p>
+        </section>
 
-          <NumberField
-            key={`frequency-${revision}`}
-            id="frequency"
-            label="Frequency"
-            unit="Hz"
-            unitSpoken="hertz"
-            help="How high the note sounds."
-            value={oscillator.frequency}
-            error={fieldErrors.frequency}
-            format={String}
-            check={(v) => checkFrequency(v, sampleRate)}
-            round={(v) => v}
-            slider={{
-              min: 0,
-              max: 1,
-              step: 0.001,
-              to: (v) => toLog(v, FREQ.min, FREQ.max),
-              from: (p) => roundFrequency(fromLog(p, FREQ.min, FREQ.max)),
-            }}
-            onChange={store.setFrequency}
-            onError={(message) => store.setFieldError('frequency', message)}
-          />
+        <NoisePanel
+          key={`noise-${revision}`}
+          noise={patch.noise}
+          error={fieldErrors['noise-gain']}
+          onChange={store.setNoise}
+          onError={(message) => store.setFieldError('noise-gain', message)}
+        />
 
+        <section class="panel" aria-labelledby="length-heading">
+          <h2 id="length-heading">Length</h2>
           <NumberField
             key={`duration-${revision}`}
             id="duration"
@@ -119,7 +120,7 @@ export function App({ store }: { store: Store }) {
             onChange={store.setDuration}
             onError={(message) => store.setFieldError('duration', message)}
           />
-        </fieldset>
+        </section>
 
         <section class="panel" aria-labelledby="preview-heading">
           <h2 id="preview-heading">Preview</h2>
