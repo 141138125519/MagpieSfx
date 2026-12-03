@@ -22,7 +22,7 @@ export async function renderOffline(patch: Patch): Promise<RenderResult> {
   const { sampleRate } = patch.export;
   const frames = frameCount(patch.duration, sampleRate);
   const ctx = new OfflineAudioContext(1, frames, sampleRate);
-  buildGraph(ctx, patch, frames / sampleRate);
+  buildGraph(ctx, patch, 0, frames / sampleRate);
   const started = performance.now();
   const buffer = await ctx.startRendering();
   const renderMs = performance.now() - started;

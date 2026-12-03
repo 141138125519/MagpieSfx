@@ -20,7 +20,7 @@ export function App({ store }: { store: Store }) {
   const [state, setState] = useState(store.get);
   useEffect(() => store.subscribe(() => setState(store.get())), [store]);
 
-  const { patch, revision, fieldErrors, busy } = state;
+  const { patch, revision, fieldErrors, busy, playing } = state;
   const { sampleRate, bitDepth } = patch.export;
   const oscillator = patch.oscillators[0];
   const blocked = Object.keys(fieldErrors).length > 0;
@@ -29,6 +29,22 @@ export function App({ store }: { store: Store }) {
     const invalid = await store.exportWav();
     if (invalid) document.getElementById(invalid)?.focus();
   }
+
+  function onTogglePlay() {
+    const invalid = store.togglePlay();
+    if (invalid) document.getElementById(invalid)?.focus();
+  }
+
+  useEffect(() => {
+    // Runs after a field's own Enter handling, so a typed value is used straight away.
+    function onKeyDown(event: KeyboardEvent) {
+      if (event.key !== 'Enter' || !(event.ctrlKey || event.metaKey) || event.altKey || event.shiftKey) return;
+      event.preventDefault(); // Otherwise a focused button would be pressed as well.
+      if (!event.repeat) onTogglePlay();
+    }
+    document.addEventListener('keydown', onKeyDown);
+    return () => document.removeEventListener('keydown', onKeyDown);
+  }, [store]);
 
   if (!oscillator) return null; // The validator guarantees at least one oscillator.
 
@@ -105,6 +121,39 @@ export function App({ store }: { store: Store }) {
           />
         </fieldset>
 
+        <section class="panel" aria-labelledby="preview-heading">
+          <h2 id="preview-heading">Preview</h2>
+          <button
+            id="play"
+            type="button"
+            class="primary"
+            aria-disabled={blocked && !playing ? 'true' : undefined}
+            aria-describedby="play-help"
+            aria-keyshortcuts="Control+Enter Meta+Enter"
+            onClick={onTogglePlay}
+          >
+            {playing ? 'Stop' : 'Play'}
+          </button>
+          <p id="play-help" class="help">
+            Or press Ctrl+Enter (Cmd+Enter on a Mac) anywhere on the page.
+          </p>
+          <div class="field">
+            <label class="check">
+              <input
+                id="auto-play"
+                type="checkbox"
+                aria-describedby="auto-play-help"
+                checked={state.autoPlay}
+                onChange={(e) => store.setAutoPlay(e.currentTarget.checked)}
+              />
+              Auto-play
+            </label>
+            <p id="auto-play-help" class="help">
+              Plays the sound each time you change a setting.
+            </p>
+          </div>
+        </section>
+
         <section class="panel" aria-labelledby="export-heading">
           <h2 id="export-heading">Export</h2>
           <p>
@@ -127,6 +176,7 @@ export function App({ store }: { store: Store }) {
           </div>
           <button
             type="button"
+            id="export"
             class="primary"
             aria-disabled={blocked || busy ? 'true' : undefined}
             aria-busy={busy ? 'true' : undefined}
