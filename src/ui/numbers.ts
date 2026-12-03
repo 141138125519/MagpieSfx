@@ -18,6 +18,10 @@ export function roundFrequency(hz: number): number {
   return hz < 1000 ? Math.round(hz * 10) / 10 : Math.round(hz);
 }
 
+export function roundGain(gain: number): number {
+  return Math.round(gain * 100) / 100;
+}
+
 export function roundDuration(seconds: number): number {
   return Math.round(seconds * 100) / 100;
 }

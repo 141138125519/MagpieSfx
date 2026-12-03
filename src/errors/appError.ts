@@ -18,6 +18,7 @@ export const BANNER_SEVERITY = {
   'E-EXPORT-FAIL': 'error',
   'E-UNEXPECTED': 'error',
   'W-CLIPPING': 'warning',
+  'W-SILENT': 'warning',
   'I-EXPORTED': 'success',
 } as const satisfies Record<string, Severity>;
 

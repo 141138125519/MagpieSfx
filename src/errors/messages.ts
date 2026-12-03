@@ -12,6 +12,7 @@ interface BannerParams {
   'E-EXPORT-FAIL': NoParams;
   'E-UNEXPECTED': NoParams;
   'W-CLIPPING': { overDb: number };
+  'W-SILENT': NoParams;
   'I-EXPORTED': { fileName: string; bytes: number; sampleRate: number; bitDepth: number };
 }
 
@@ -40,7 +41,11 @@ const BANNERS: { [C in BannerCode]: (p: BannerParams[C]) => { title: string; mes
   }),
   'W-CLIPPING': ({ overDb }) => ({
     title: 'Sound is too loud',
-    message: `This sound is too loud and will be distorted (peak ${overDb.toFixed(1)} dB over the limit).`,
+    message: `This sound is too loud and will be distorted (peak ${overDb.toFixed(1)} dB over the limit). Lower the oscillator or noise levels.`,
+  }),
+  'W-SILENT': () => ({
+    title: 'Sound is silent',
+    message: 'This sound is silent. Check that an oscillator or the noise level is above zero.',
   }),
   'I-EXPORTED': ({ fileName, bytes, sampleRate, bitDepth }) => ({
     title: 'Export complete',
@@ -62,6 +67,10 @@ export function fieldMessage({ code, params }: Issue): string {
   }
   return `Enter a value between ${params.min} and ${params.max}${params.unit ? ` ${params.unit}` : ''}.`;
 }
+
+export const oscillatorAdded = (number: number) => `Oscillator ${number} added.`;
+export const oscillatorRemoved = (number: number, left: number) => `Oscillator ${number} removed. ${left} left.`;
+export const oscillatorLimit = (max: number) => `A sound can have at most ${max} oscillators.`;
 
 export const FIX_FIELDS_FIRST = 'Fix the highlighted fields first.';
 

@@ -75,6 +75,14 @@ export function checkDuration(value: number, path = '$.duration'): Issue | null 
   return checkRange(path, 'duration', value);
 }
 
+export function checkDetune(value: number, path = '$.oscillators[0].detune'): Issue | null {
+  return checkRange(path, 'detune', value);
+}
+
+export function checkGain(value: number, path = '$.oscillators[0].gain'): Issue | null {
+  return checkRange(path, 'gain', value);
+}
+
 /** Pass `sampleRate` as null to skip the Nyquist check. */
 export function checkFrequency(
   value: number,
@@ -211,7 +219,6 @@ export function validatePatch(raw: unknown): ValidateResult {
       warnUnknown(raw.noise, ['type', 'gain'], '$.noise');
       const type = readEnum<NoiseType>(raw.noise, 'type', NOISE_TYPES, '$.noise.type', DEFAULTS.noiseType);
       const gain = readNumber(raw.noise, 'gain', '$.noise.gain', DEFAULTS.noiseGain);
-      if (gain !== null && gain > 0) add('$.noise.gain', 'unsupported', { field: 'noise' });
       if (type !== null && gain !== null) noise = { type, gain };
     }
   }

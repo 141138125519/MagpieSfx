@@ -1,5 +1,5 @@
 import type { Patch } from '../core/types';
-import { buildGraph, FADE_SECONDS } from './graph';
+import { buildGraph, createNoiseBuffer, FADE_SECONDS } from './graph';
 
 /** The browser could not create an AudioContext. */
 export class AudioInitError extends Error {
@@ -50,10 +50,12 @@ export class LivePlayer {
     }
     if (token !== this.#token) return;
 
+    // Made before the start time is chosen, so slow noise cannot use up the head start.
+    const noiseBuffer = createNoiseBuffer(ctx, patch);
     const output = ctx.createGain();
     output.connect(ctx.destination);
     const startTime = ctx.currentTime + LOOKAHEAD_SECONDS;
-    const sources = buildGraph(ctx, patch, startTime, startTime + patch.duration, output);
+    const sources = buildGraph(ctx, patch, noiseBuffer, startTime, startTime + patch.duration, output);
     const voice = { sources, output };
     this.#voice = voice;
     sources[0]?.addEventListener('ended', () => {

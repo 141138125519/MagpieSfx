@@ -76,8 +76,8 @@ describe('export action', () => {
   it('does nothing but name the first invalid field', async () => {
     const store = createStore();
     store.setFieldError('duration', 'bad');
-    store.setFieldError('frequency', 'bad');
-    expect(await store.exportWav()).toBe('frequency');
+    store.setFieldError('osc-1-frequency', 'bad');
+    expect(await store.exportWav()).toBe('osc-1-frequency');
     expect(render).not.toHaveBeenCalled();
     expect(store.get().announcement).toMatchObject({ text: 'Fix the highlighted fields first.', urgent: true });
   });
@@ -92,7 +92,7 @@ describe('export action', () => {
   it('reports a failed render and can load the Default preset', async () => {
     render.mockRejectedValue(new Error('no audio'));
     const store = createStore();
-    store.setFrequency(1000);
+    store.setOscillator(1, { frequency: 1000 });
     await store.exportWav();
     expect(codes(store)).toEqual(['E-RENDER-FAIL']);
     expect(store.get().patch.oscillators[0]?.frequency).toBe(1000);
@@ -111,10 +111,72 @@ describe('export action', () => {
     expect(store.get().busy).toBe(false);
   });
 
+  it('warns about silence but still exports', async () => {
+    render.mockResolvedValue({ samples: new Float32Array(10), peak: 0, renderMs: 1 });
+    const store = createStore();
+    await store.exportWav();
+    expect(codes(store)).toEqual(['I-EXPORTED', 'W-SILENT']);
+    expect(save).toHaveBeenCalledTimes(1);
+  });
+
   it('warns about clipping but still exports', async () => {
     render.mockResolvedValue({ samples: new Float32Array([2]), peak: 2, renderMs: 1 });
     const store = createStore();
     await store.exportWav();
     expect(codes(store)).toEqual(['I-EXPORTED', 'W-CLIPPING']);
+    expect(store.get().announcement.text).toMatch(/^Saved .* warning: .*too loud.*Lower the oscillator or noise levels\.$/);
+  });
+});
+
+describe('oscillators and noise', () => {
+  const labels = (store: ReturnType<typeof createStore>) => store.get().patch.oscillators.map((o) => o.frequency);
+
+  it('adds up to four, quietly, then refuses', () => {
+    const store = createStore();
+    expect([1, 2, 3].map(() => store.addOscillator())).toEqual([2, 3, 4]);
+    expect(store.get().patch.oscillators[1]).toEqual({ waveform: 'sine', frequency: 440, detune: 0, gain: 0.2 });
+    expect(store.get().announcement.text).toBe('Oscillator 4 added.');
+    expect(store.addOscillator()).toBeNull();
+    expect(store.get().patch.oscillators).toHaveLength(4);
+    expect(store.get().announcement.text).toBe('A sound can have at most 4 oscillators.');
+  });
+
+  it('keeps the last oscillator', () => {
+    const store = createStore();
+    expect(store.removeOscillator(1)).toBeNull();
+    expect(store.get().patch.oscillators).toHaveLength(1);
+  });
+
+  it('removes the right one and names where focus goes', () => {
+    const store = createStore();
+    store.addOscillator();
+    store.addOscillator();
+    store.setOscillator(2, { frequency: 200 });
+    store.setOscillator(3, { frequency: 300 });
+    expect(store.removeOscillator(1)).toBe(2);
+    expect(labels(store)).toEqual([200, 300]);
+    expect(store.removeOscillator(3)).toBe(2);
+    expect(labels(store)).toEqual([200]);
+  });
+
+  it('keeps errors with their own card', async () => {
+    const store = createStore();
+    store.addOscillator();
+    store.setFieldError('osc-1-gain', 'bad');
+    store.setFieldError('osc-2-detune', 'bad');
+    store.setFieldError('noise-gain', 'bad');
+    store.removeOscillator(1);
+    store.setFieldError('osc-1-gain', 'late');
+    expect(Object.keys(store.get().fieldErrors)).toEqual(['osc-2-detune', 'noise-gain']);
+    expect(await store.exportWav()).toBe('osc-2-detune');
+    store.setFieldError('osc-2-detune', null);
+    expect(store.togglePlay()).toBe('noise-gain');
+  });
+
+  it('changes noise', () => {
+    const store = createStore();
+    store.setNoise({ type: 'brown' });
+    store.setNoise({ gain: 0.5 });
+    expect(store.get().patch.noise).toEqual({ type: 'brown', gain: 0.5 });
   });
 });

@@ -6,8 +6,8 @@ import { parseNumber } from '../numbers';
 interface Props {
   id: string;
   label: string;
-  unit: string;
-  unitSpoken: string;
+  unit?: string;
+  unitSpoken?: string;
   help: string;
   value: number;
   error: string | undefined;
@@ -71,20 +71,24 @@ export function NumberField(props: Props) {
           autocomplete="off"
           value={text}
           aria-invalid={error !== undefined ? 'true' : undefined}
-          aria-describedby={`${id}-unit ${id}-help ${id}-error`}
+          aria-describedby={`${unit ? `${id}-unit ` : ''}${id}-help ${id}-error`}
           onInput={(e) => onInput(e.currentTarget.value)}
           onBlur={commit}
           onKeyDown={onKeyDown}
         />
         <span id={`${id}-unit`} class="unit">
-          <span aria-hidden="true">{unit}</span>
-          <span class="visually-hidden">{unitSpoken}</span>
+          {unit && (
+            <>
+              <span aria-hidden="true">{unit}</span>
+              <span class="visually-hidden">{unitSpoken}</span>
+            </>
+          )}
         </span>
         <input
           type="range"
           aria-label={`${label} slider`}
           aria-describedby={`${id}-help`}
-          aria-valuetext={`${format(value)} ${unitSpoken}`}
+          aria-valuetext={unitSpoken ? `${format(value)} ${unitSpoken}` : format(value)}
           min={slider.min}
           max={slider.max}
           step={slider.step}

@@ -37,5 +37,5 @@ export default defineConfig({
   base: '/MagpieSfx/',
   plugins: [contentSecurityPolicy()],
   define: { __APP_VERSION__: JSON.stringify(version) },
-  test: { environment: 'node', include: ['tests/**/*.test.ts'] },
+  test: { environment: 'node', include: ['tests/**/*.test.{ts,tsx}'] },
 });
