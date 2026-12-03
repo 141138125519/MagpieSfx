@@ -78,6 +78,23 @@ label {
   font-weight: 600;
 }
 
+.check {
+  display: inline-flex;
+  gap: 0.5rem;
+  align-items: center;
+}
+
+.check input {
+  width: 1.5rem;
+  height: 1.5rem;
+  min-height: 0;
+  accent-color: var(--accent);
+}
+
+#play {
+  min-width: 6rem;
+}
+
 input,
 select,
 button {

@@ -2,6 +2,7 @@ import { defaultWavName, normaliseWavName } from '../core/slug';
 import type { Patch, Waveform } from '../core/types';
 import type { AppError } from '../errors/appError';
 import { banner, FIX_FIELDS_FIRST } from '../errors/messages';
+import { AudioBlockedError, AudioInitError, LivePlayer } from '../engine/live';
 import { renderOffline, type RenderResult } from '../engine/offline';
 import { downloadBlob } from '../export/download';
 import { encodeWav } from '../export/wav';
@@ -17,6 +18,8 @@ export interface State {
   fieldErrors: Partial<Record<FieldName, string>>;
   banners: AppError[];
   busy: boolean;
+  playing: boolean;
+  autoPlay: boolean;
   /** Text for the screen reader live regions. */
   announcement: { id: number; text: string; urgent: boolean };
 }
@@ -25,12 +28,13 @@ export interface State {
 const CLIPPING_PEAK = 1.0001;
 const MAX_BANNERS = 3;
 const BANNER_SECONDS = 6;
+const AUTO_PLAY_DELAY_MS = 150;
 /** Page order, used to find the first invalid field. */
 export const FIELD_ORDER: FieldName[] = ['frequency', 'duration'];
 
 const errorDetails = (error: unknown) => [error instanceof Error ? `${error.name}: ${error.message}` : String(error)];
 
-export function createStore() {
+export function createStore(player: Pick<LivePlayer, 'play' | 'stop'> = new LivePlayer()) {
   const patch = loadDefaultPreset();
   let state: State = {
     patch,
@@ -39,10 +43,13 @@ export function createStore() {
     fieldErrors: {},
     banners: [],
     busy: false,
+    playing: false,
+    autoPlay: false,
     announcement: { id: 0, text: '', urgent: false },
   };
   const listeners = new Set<() => void>();
   const timers = new Map<string, ReturnType<typeof setTimeout>>();
+  let autoPlayTimer: ReturnType<typeof setTimeout> | undefined;
 
   function set(change: Partial<State>) {
     state = { ...state, ...change };
@@ -82,11 +89,76 @@ export function createStore() {
   function setOscillator(change: Partial<{ waveform: Waveform; frequency: number }>) {
     const [first, ...rest] = state.patch.oscillators;
     if (!first) return;
-    set({ patch: { ...state.patch, oscillators: [{ ...first, ...change }, ...rest] } });
+    changePatch({ oscillators: [{ ...first, ...change }, ...rest] });
+  }
+
+  function changePatch(change: Partial<Patch>) {
+    const patch = { ...state.patch, ...change };
+    // Leaving a field also sends its value, so check that something really changed.
+    const changed = JSON.stringify(patch) !== JSON.stringify(state.patch);
+    set({ patch });
+    if (!changed || !state.autoPlay) return;
+    clearTimeout(autoPlayTimer);
+    autoPlayTimer = setTimeout(() => {
+      if (!firstInvalid()) void play();
+    }, AUTO_PLAY_DELAY_MS);
+  }
+
+  function setAutoPlay(autoPlay: boolean) {
+    clearTimeout(autoPlayTimer);
+    set({ autoPlay });
+  }
+
+  const firstInvalid = () => FIELD_ORDER.find((f) => state.fieldErrors[f] !== undefined);
+
+  async function play(): Promise<void> {
+    clearTimeout(autoPlayTimer);
+    ['E-AUDIO-INIT', 'E-AUDIO-BLOCKED', 'E-RENDER-FAIL'].forEach(dismiss);
+    set({ playing: true });
+    try {
+      await player.play(state.patch, () => set({ playing: false }));
+    } catch (error) {
+      console.error(error);
+      set({ playing: false });
+      const retry = { label: 'Retry', run: () => void play() };
+      const details = errorDetails(error);
+      if (error instanceof AudioInitError) show(banner('E-AUDIO-INIT', {}, { details, actions: [retry] }));
+      else if (error instanceof AudioBlockedError) show(banner('E-AUDIO-BLOCKED', {}, { details, actions: [retry] }));
+      else {
+        show(
+          banner('E-RENDER-FAIL', {}, {
+            details,
+            actions: [retry, { label: 'Load Default preset', run: loadDefault }],
+          }),
+        );
+      }
+    }
+  }
+
+  function stop() {
+    clearTimeout(autoPlayTimer);
+    player.stop();
+    set({ playing: false });
+  }
+
+  /** Plays, or stops if already playing. Returns the first invalid field, which should get focus, or null. */
+  function togglePlay(): FieldName | null {
+    if (state.playing) {
+      stop();
+      return null;
+    }
+    const invalid = firstInvalid();
+    if (invalid) {
+      announce(FIX_FIELDS_FIRST, true);
+      return invalid;
+    }
+    void play();
+    return null;
   }
 
   function loadDefault() {
     const next = loadDefaultPreset();
+    stop();
     set({
       patch: next,
       revision: state.revision + 1,
@@ -98,7 +170,7 @@ export function createStore() {
 
   /** Returns the first invalid field, which should get focus, or null once the export has been tried. */
   async function exportWav(): Promise<FieldName | null> {
-    const invalid = FIELD_ORDER.find((f) => state.fieldErrors[f] !== undefined);
+    const invalid = firstInvalid();
     if (invalid) {
       announce(FIX_FIELDS_FIRST, true);
       return invalid;
@@ -150,12 +222,14 @@ export function createStore() {
     },
     setWaveform: (waveform: Waveform) => setOscillator({ waveform }),
     setFrequency: (frequency: number) => setOscillator({ frequency }),
-    setDuration: (duration: number) => set({ patch: { ...state.patch, duration } }),
+    setDuration: (duration: number) => changePatch({ duration }),
     setFileName: (fileName: string) => set({ fileName }),
     commitFileName: () => set({ fileName: normaliseWavName(state.fileName, state.patch.name) }),
     setFieldError,
     loadDefault,
     exportWav,
+    togglePlay,
+    setAutoPlay,
     dismiss,
     reportUnexpected(error: unknown) {
       console.error(error);

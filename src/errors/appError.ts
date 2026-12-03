@@ -10,8 +10,10 @@ export interface AppError {
   actions?: { label: string; run: () => void }[];
 }
 
-/** The catalogue entries (spec section 9.4) that the MVP can raise as banners. */
+/** The catalogue entries (spec section 9.4) that this build can raise as banners. */
 export const BANNER_SEVERITY = {
+  'E-AUDIO-INIT': 'error',
+  'E-AUDIO-BLOCKED': 'error',
   'E-RENDER-FAIL': 'error',
   'E-EXPORT-FAIL': 'error',
   'E-UNEXPECTED': 'error',

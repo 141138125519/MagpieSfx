@@ -6,6 +6,8 @@ import { BANNER_SEVERITY, type AppError, type BannerCode } from './appError';
 type NoParams = Record<never, never>;
 
 interface BannerParams {
+  'E-AUDIO-INIT': NoParams;
+  'E-AUDIO-BLOCKED': NoParams;
   'E-RENDER-FAIL': NoParams;
   'E-EXPORT-FAIL': NoParams;
   'E-UNEXPECTED': NoParams;
@@ -14,6 +16,14 @@ interface BannerParams {
 }
 
 const BANNERS: { [C in BannerCode]: (p: BannerParams[C]) => { title: string; message: string } } = {
+  'E-AUDIO-INIT': () => ({
+    title: 'Audio not started',
+    message: "Your browser couldn't start audio. Check that your sound output is working, then try again.",
+  }),
+  'E-AUDIO-BLOCKED': () => ({
+    title: 'Playback blocked',
+    message: 'Your browser blocked audio playback. Click Play again to allow it.',
+  }),
   'E-RENDER-FAIL': () => ({
     title: 'Sound not created',
     message: "Couldn't create this sound. Try changing a setting or loading the Default preset.",
