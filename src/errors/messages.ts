@@ -14,6 +14,7 @@ interface BannerParams {
   'W-CLIPPING': { overDb: number };
   'W-SILENT': NoParams;
   'I-EXPORTED': { fileName: string; bytes: number; sampleRate: number; bitDepth: number };
+  'I-MODULATORS-REMOVED': { count: number; label: string };
 }
 
 const BANNERS: { [C in BannerCode]: (p: BannerParams[C]) => { title: string; message: string } } = {
@@ -51,6 +52,10 @@ const BANNERS: { [C in BannerCode]: (p: BannerParams[C]) => { title: string; mes
     title: 'Export complete',
     message: `Saved ${fileName} (${(bytes / 1024).toFixed(1)} KB, ${sampleRate} Hz, ${bitDepth}-bit).`,
   }),
+  'I-MODULATORS-REMOVED': ({ count, label }) => ({
+    title: 'Modulators removed',
+    message: `Removed ${count} ${count === 1 ? 'modulator' : 'modulators'} that controlled ${label}.`,
+  }),
 };
 
 export function banner<C extends BannerCode>(
@@ -62,6 +67,9 @@ export function banner<C extends BannerCode>(
 }
 
 export function fieldMessage({ code, params }: Issue): string {
+  if (code === 'envelope-too-long') {
+    return `Attack, decay and release add up to ${params.total} s, which is longer than the sound (${params.duration} s). Shorten them or lengthen the sound.`;
+  }
   if (code === 'nyquist') {
     return `At ${params.sampleRate} Hz, ${params.field} must be below ${params.limit} Hz. Lower this value or choose a higher sample rate.`;
   }
@@ -71,6 +79,12 @@ export function fieldMessage({ code, params }: Issue): string {
 export const oscillatorAdded = (number: number) => `Oscillator ${number} added.`;
 export const oscillatorRemoved = (number: number, left: number) => `Oscillator ${number} removed. ${left} left.`;
 export const oscillatorLimit = (max: number) => `A sound can have at most ${max} oscillators.`;
+
+export const modulatorAdded = (number: number, kind: string) => `Modulator ${number} added: ${kind}.`;
+export const modulatorRemoved = (number: number, left: number) => `Modulator ${number} removed. ${left} left.`;
+export const modulatorLimit = (max: number) => `A sound can have at most ${max} modulators.`;
+
+export const envelopeNoTarget = 'Every setting already has an envelope. Remove one to add another.';
 
 export const filterSwitched = (on: boolean) => (on ? 'Filter on.' : 'Filter off.');
 

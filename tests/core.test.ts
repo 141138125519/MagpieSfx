@@ -153,11 +153,8 @@ describe('validatePatch', () => {
     expect(result).toMatchObject({ ok: true, warnings: [{ path: '$.filter.gain', code: 'unknown-field' }] });
   });
 
-  it('refuses v1 features rather than leaving them out of the sound', () => {
-    expect(issues({ ...minimal(), modulation: [{}], effects: [{}] })).toEqual([
-      '$.modulation unsupported',
-      '$.effects unsupported',
-    ]);
+  it('refuses effects rather than leaving them out of the sound', () => {
+    expect(issues({ ...minimal(), effects: [{}] })).toEqual(['$.effects unsupported']);
   });
 });
 

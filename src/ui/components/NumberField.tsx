@@ -17,11 +17,13 @@ interface Props {
   slider: { min: number; max: number; step: number; to: (value: number) => number; from: (position: number) => number };
   onChange: (value: number) => void;
   onError: (message: string | null) => void;
+  /** An error shown elsewhere that also concerns this box, such as an envelope card's timing error. */
+  sharedError?: { id: string; active: boolean };
 }
 
 /** A number box and a slider that share one value. */
 export function NumberField(props: Props) {
-  const { id, label, unit, unitSpoken, help, value, error, format, check, round, slider, onChange, onError } = props;
+  const { id, label, unit, unitSpoken, help, value, error, format, check, round, slider, onChange, onError, sharedError } = props;
   const [text, setText] = useState(format(value));
 
   // Layout effect: a later effect could put an old value back during fast slider moves.
@@ -70,8 +72,8 @@ export function NumberField(props: Props) {
           inputMode="decimal"
           autocomplete="off"
           value={text}
-          aria-invalid={error !== undefined ? 'true' : undefined}
-          aria-describedby={`${unit ? `${id}-unit ` : ''}${id}-help ${id}-error`}
+          aria-invalid={error !== undefined || sharedError?.active ? 'true' : undefined}
+          aria-describedby={`${unit ? `${id}-unit ` : ''}${id}-help ${id}-error${sharedError ? ` ${sharedError.id}` : ''}`}
           onInput={(e) => onInput(e.currentTarget.value)}
           onBlur={commit}
           onKeyDown={onKeyDown}

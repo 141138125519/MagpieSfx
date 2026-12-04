@@ -3,11 +3,12 @@ import { LIMITS, MAX_OSCILLATORS } from '../core/limits';
 import { checkDuration } from '../core/validate';
 import { MessageArea } from './components/MessageArea';
 import { FilterPanel } from './components/FilterPanel';
+import { ModulationPanel } from './components/ModulationPanel';
 import { NoisePanel } from './components/NoisePanel';
 import { NumberField } from './components/NumberField';
 import { OscillatorCard } from './components/OscillatorCard';
 import { roundDuration } from './numbers';
-import { oscillatorField, type Store } from './store';
+import { modulatorField, oscillatorField, pageErrors, type Store } from './store';
 
 const { duration: DUR } = LIMITS;
 
@@ -15,9 +16,11 @@ export function App({ store }: { store: Store }) {
   const [state, setState] = useState(store.get);
   useEffect(() => store.subscribe(() => setState(store.get())), [store]);
 
-  const { patch, oscillatorIds, revision, fieldErrors, busy, playing } = state;
+  const { patch, oscillatorIds, modulatorIds, revision, fieldErrors, busy, playing } = state;
   const { sampleRate, bitDepth } = patch.export;
-  const blocked = Object.keys(fieldErrors).length > 0;
+  // Includes envelope timing errors, which come from the patch.
+  const errors = pageErrors(state);
+  const blocked = Object.keys(errors).length > 0;
 
   async function onExport() {
     const invalid = await store.exportWav();
@@ -46,10 +49,15 @@ export function App({ store }: { store: Store }) {
     if (pendingFocus.current === null) return;
     document.getElementById(pendingFocus.current)?.focus();
     pendingFocus.current = null;
-  }, [oscillatorIds]);
+  }, [oscillatorIds, modulatorIds]);
 
   function focusWaveform(id: number | null) {
     if (id !== null) pendingFocus.current = oscillatorField(id, 'waveform');
+  }
+
+  /** With no modulators left, focus goes to the Add button. */
+  function focusModulator(id: number | null) {
+    pendingFocus.current = id !== null ? modulatorField(id, 'target') : 'add-lfo';
   }
 
   return (
@@ -111,6 +119,25 @@ export function App({ store }: { store: Store }) {
           onEnabled={store.setFilterEnabled}
           onChange={store.setFilter}
           onError={store.setFieldError}
+        />
+
+        <ModulationPanel
+          patch={patch}
+          modulatorIds={modulatorIds}
+          errors={errors}
+          onAddLfo={() => {
+            const id = store.addLfo();
+            if (id !== null) focusModulator(id);
+          }}
+          onAddEnvelope={() => {
+            const id = store.addEnvelope();
+            if (id !== null) focusModulator(id);
+          }}
+          onTarget={store.setModulatorTarget}
+          onChangeLfo={store.setLfo}
+          onChangeEnvelope={store.setEnvelope}
+          onError={store.setFieldError}
+          onRemove={(id) => focusModulator(store.removeModulator(id))}
         />
 
         <section class="panel" aria-labelledby="length-heading">

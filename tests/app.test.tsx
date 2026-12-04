@@ -94,3 +94,100 @@ it.each([0, 3])('has no axe violations with %d added oscillators and an error', 
   const result = await axe.run(document.body, { rules: { 'color-contrast': { enabled: false } } });
   expect(result.violations.map((v) => `${v.id}: ${v.nodes.map((n) => n.html).join()}`)).toEqual([]);
 });
+
+it('moves focus to a new LFO, then to the next card or Add after Remove', async () => {
+  await click('Add LFO');
+  expect(screen.getByRole('group', { name: 'Modulator 1: LFO' })).toBeTruthy();
+  const [first] = store.get().modulatorIds;
+  expect(document.activeElement?.id).toBe(`mod-${first}-target`);
+  await click('Add LFO');
+  const [, second] = store.get().modulatorIds;
+  await click('Remove modulator 1');
+  expect(document.activeElement?.id).toBe(`mod-${second}-target`);
+  await click('Remove modulator 1');
+  expect(document.activeElement?.id).toBe('add-lfo');
+});
+
+it('lists only the targets the sound has, with plain names', async () => {
+  await click('Add LFO');
+  const target = () => document.getElementById(`mod-${store.get().modulatorIds[0]}-target`) as HTMLSelectElement;
+  const names = () => [...target().options].map((o) => o.text);
+  expect(names()).toEqual(['Master volume', 'Oscillator 1 pitch', 'Oscillator 1 volume', 'Noise volume']);
+  expect(target().value).toBe('oscillators.0.frequency');
+  await act(() => void fireEvent.click(screen.getByRole('checkbox', { name: 'Use filter' })));
+  expect(names()).toContain('Filter cutoff');
+  await act(() => void fireEvent.change(target(), { target: { value: 'filter.frequency' } }));
+  expect(store.get().patch.modulation[0]!.target).toBe('filter.frequency');
+  // Turning the filter off removes the LFO and says so.
+  await act(() => void fireEvent.click(screen.getByRole('checkbox', { name: 'Use filter' })));
+  expect(screen.queryByRole('group', { name: 'Modulator 1: LFO' })).toBeNull();
+  expect(screen.getByText('Removed 1 modulator that controlled Filter cutoff.')).toBeTruthy();
+});
+
+it('checks LFO rate and focuses it on Play', async () => {
+  await click('Add LFO');
+  const rate = `mod-${store.get().modulatorIds[0]}-rate`;
+  type(rate, '60');
+  expect(screen.getByText('Enter a value between 0.1 and 50 Hz.')).toBeTruthy();
+  await click('Play');
+  expect(document.activeElement?.id).toBe(rate);
+  type(rate, '3');
+  expect(store.get().patch.modulation[0]).toMatchObject({ rate: 3 });
+});
+
+it('keeps Add LFO focusable at the limit', async () => {
+  for (let i = 0; i < 9; i++) await click('Add LFO');
+  expect(store.get().patch.modulation).toHaveLength(8);
+  expect(screen.getByRole('button', { name: 'Add LFO' }).getAttribute('aria-disabled')).toBe('true');
+});
+
+it('has no axe violations with LFO cards and an error', async () => {
+  await click('Add LFO');
+  await click('Add LFO');
+  type(`mod-${store.get().modulatorIds[1]}-depth`, '2');
+  const result = await axe.run(document.body, { rules: { 'color-contrast': { enabled: false } } });
+  expect(result.violations.map((v) => `${v.id}: ${v.nodes.map((n) => n.html).join()}`)).toEqual([]);
+});
+
+it('adds an envelope, shows taken targets as unavailable, and hides depth on a volume', async () => {
+  await click('Add envelope');
+  expect(screen.getByRole('group', { name: 'Modulator 1: Envelope' })).toBeTruthy();
+  await click('Add envelope');
+  const [first, second] = store.get().modulatorIds;
+  expect(document.activeElement?.id).toBe(`mod-${second}-target`);
+  const target = document.getElementById(`mod-${second}-target`) as HTMLSelectElement;
+  const master = [...target.options].find((o) => o.value === 'master.gain')!;
+  expect([master.disabled, master.text]).toEqual([true, 'Master volume (has an envelope)']);
+  expect(box(`mod-${second}-depth`)).toBeTruthy();
+  expect(document.getElementById(`mod-${first}-depth`)).toBeNull();
+  await act(() => void fireEvent.change(target, { target: { value: 'noise.gain' } }));
+  expect(document.getElementById(`mod-${second}-depth`)).toBeNull();
+});
+
+it('shows a too-long envelope once on its card, linked to the times, and focuses Attack', async () => {
+  await click('Add envelope');
+  const [id] = store.get().modulatorIds;
+  type('duration', '0.1');
+  const timing = document.getElementById(`mod-${id}-timing`)!;
+  expect(timing.textContent).toContain('add up to 0.21 s, which is longer than the sound (0.1 s)');
+  for (const field of ['attack', 'decay', 'release']) {
+    expect(box(`mod-${id}-${field}`).getAttribute('aria-describedby')).toContain(`mod-${id}-timing`);
+    expect(box(`mod-${id}-${field}`).getAttribute('aria-invalid')).toBe('true');
+  }
+  expect(box(`mod-${id}-sustain`).getAttribute('aria-invalid')).toBeNull();
+  expect(screen.getByRole('button', { name: 'Play' }).getAttribute('aria-disabled')).toBe('true');
+  await click('Play');
+  expect(document.activeElement?.id).toBe(`mod-${id}-attack`);
+  type(`mod-${id}-decay`, '0');
+  type(`mod-${id}-release`, '0.05');
+  expect(timing.textContent).toBe('');
+});
+
+it('has no axe violations with envelope cards and a timing error', async () => {
+  await click('Add envelope');
+  await click('Add envelope');
+  await click('Add LFO');
+  type('duration', '0.1');
+  const result = await axe.run(document.body, { rules: { 'color-contrast': { enabled: false } } });
+  expect(result.violations.map((v) => `${v.id}: ${v.nodes.map((n) => n.html).join()}`)).toEqual([]);
+});

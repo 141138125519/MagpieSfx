@@ -30,3 +30,17 @@ export function roundQ(q: number): number {
 export function roundDuration(seconds: number): number {
   return Math.round(seconds * 100) / 100;
 }
+
+/** Three significant figures, like Q. */
+export function roundRate(hz: number): number {
+  return Number(hz.toPrecision(3));
+}
+
+/** Slider steps for envelope times: hundredths of a second. Typed times keep milliseconds. */
+export function roundTime(seconds: number): number {
+  return Math.round(seconds * 100) / 100;
+}
+
+export function roundEnvDepth(depth: number): number {
+  return Math.round(depth * 10) / 10;
+}

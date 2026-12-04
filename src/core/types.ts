@@ -2,6 +2,7 @@ export const WAVEFORMS = ['sine', 'square', 'sawtooth', 'triangle'] as const;
 export const FILTER_TYPES = ['lowpass', 'highpass', 'bandpass', 'notch'] as const;
 export const NOISE_TYPES = ['white', 'pink', 'brown'] as const;
 export const SAMPLE_RATES = [8000, 11025, 22050, 44100, 48000, 96000] as const;
+export const MODULATION_SOURCES = ['lfo', 'envelope'] as const;
 export const BIT_DEPTHS = [8, 16, 24, 32] as const;
 
 export type Waveform = (typeof WAVEFORMS)[number];
@@ -28,6 +29,9 @@ export type Modulator =
       release: number;
       depth: number;
     };
+
+export type Lfo = Extract<Modulator, { source: 'lfo' }>;
+export type Envelope = Extract<Modulator, { source: 'envelope' }>;
 
 export type Effect =
   | { type: 'distortion'; amount: number; mix: number }
