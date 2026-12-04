@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/preact';
 import axe from 'axe-core';
+import { readFileSync } from 'node:fs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { App } from '../src/ui/App';
 import { createStore, type Store } from '../src/ui/store';
@@ -395,6 +396,94 @@ describe('Save patch', () => {
 
   it('explains that the File name names the sound, and has no axe violations', async () => {
     expect(document.getElementById('file-name-help')!.textContent).toContain('The name of this sound and its saved files.');
+    const result = await axe.run(document.body, { rules: { 'color-contrast': { enabled: false } } });
+    expect(result.violations).toEqual([]);
+  });
+});
+
+describe('Load patch', () => {
+  // happy-dom changes import.meta.url, so this goes from the project folder.
+  const fixture = (name: string) => readFileSync(`${process.cwd()}/tests/fixtures/${name}.magpiesfx.json`, 'utf8');
+  async function choose(text: string) {
+    const input = box('load-patch-input');
+    const file = new File([text], 'test.magpiesfx.json', { type: 'application/json' });
+    Object.defineProperty(input, 'files', { value: [file], configurable: true });
+    await act(async () => {
+      fireEvent.change(input);
+      await vi.waitFor(() => expect(store.get().patch.name !== 'Default' || store.get().problems || store.get().banners.length).toBeTruthy());
+    });
+  }
+
+  it('sits next to Save patch, with a hidden file input that it opens', async () => {
+    const button = screen.getByRole('button', { name: 'Load patch' });
+    expect(button.parentElement).toBe(screen.getByRole('button', { name: 'Save patch' }).parentElement);
+    expect(button.getAttribute('aria-describedby')).toBe('load-patch-help');
+    const input = box('load-patch-input');
+    expect(input.type).toBe('file');
+    expect(input.accept).toBe('.json,application/json');
+    expect(input.hidden).toBe(true);
+    const opened = vi.fn();
+    input.addEventListener('click', opened);
+    await click('Load patch');
+    expect(opened).toHaveBeenCalledTimes(1);
+  });
+
+  it('loads the chosen file, even with an invalid field, and clears the input', async () => {
+    type('duration', 'abc');
+    await choose(fixture('11.3-laser-zap'));
+    expect(store.get().patch.name).toBe('Laser zap');
+    expect(box('file-name').value).toBe('laser-zap.wav');
+    expect(box('duration').getAttribute('aria-invalid')).toBeNull();
+    expect(screen.getByRole('group', { name: 'Filter' })).toBeTruthy();
+    expect(screen.getByText('Loaded Laser zap.', { selector: '.banner p' })).toBeTruthy();
+    expect(box('load-patch-input').value).toBe('');
+  });
+
+  it('opens the problems dialog, and returns focus to Load patch when it closes', async () => {
+    screen.getByRole('button', { name: 'Load patch' }).focus();
+    await choose(fixture('11.6-broken'));
+    const dialog = screen.getByRole('dialog', { name: "This patch file can't be loaded (10 problems)" }) as HTMLDialogElement;
+    expect(dialog.open).toBe(true);
+    expect(document.activeElement?.id).toBe('problems-heading');
+    expect(dialog.getAttribute('aria-describedby')).toBe('problems-intro');
+    expect(dialog.querySelectorAll('li')).toHaveLength(10);
+    expect(dialog.querySelector('li')!.textContent).toBe('$.duration Duration must be between 0.01 and 5 seconds (found 7).');
+    const result = await axe.run(document.body, { rules: { 'color-contrast': { enabled: false } } });
+    expect(result.violations).toEqual([]);
+    await click('Close');
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(store.get().problems).toBeNull();
+    expect(document.activeElement?.id).toBe('load-patch');
+    expect(store.get().patch.name).toBe('Default');
+  });
+
+  it('closes the dialog on Escape too', async () => {
+    await choose(fixture('11.6-broken'));
+    const dialog = screen.getByRole('dialog') as HTMLDialogElement;
+    await act(() => void dialog.dispatchEvent(new Event('cancel', { cancelable: true })));
+    expect(dialog.open).toBe(false);
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(document.activeElement?.id).toBe('load-patch');
+  });
+
+  it('ignores a late close event from a dialog that has gone', async () => {
+    await choose(fixture('11.6-broken'));
+    const old = screen.getByRole('dialog') as HTMLDialogElement;
+    await click('Close');
+    await choose(fixture('11.6-broken'));
+    expect(screen.getByRole('dialog')).not.toBe(old);
+    await act(() => void old.dispatchEvent(new Event('close')));
+    expect(screen.getByRole('dialog')).toBeTruthy();
+    expect(store.get().problems).not.toBeNull();
+  });
+
+  it('explains Load patch, and has no axe violations with a file error showing', async () => {
+    expect(document.getElementById('load-patch-help')!.textContent).toBe(
+      'Load patch opens a saved patch file. The current sound is added to History first.',
+    );
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    await choose('{oops');
+    expect(screen.getByRole('button', { name: 'Choose another file' })).toBeTruthy();
     const result = await axe.run(document.body, { rules: { 'color-contrast': { enabled: false } } });
     expect(result.violations).toEqual([]);
   });

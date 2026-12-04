@@ -324,3 +324,42 @@ footer {
     transition: none !important;
   }
 }
+
+/* E-PATCH-INVALID (spec section 9.2). */
+.problems {
+  width: min(36rem, calc(100vw - 2rem));
+  max-height: calc(100vh - 2rem);
+  padding: 1rem 1.25rem;
+  border: 1px solid var(--border);
+  border-top: 6px solid var(--error);
+  border-radius: 6px;
+  background: var(--panel);
+  color: var(--text);
+}
+
+.problems::backdrop {
+  background: rgb(0 0 0 / 50%);
+}
+
+.problems h2 {
+  margin-top: 0;
+  font-size: 1.15rem;
+}
+
+.problems h2:focus {
+  outline: none;
+}
+
+.problems-list {
+  padding-left: 1.25rem;
+  overflow-wrap: anywhere;
+}
+
+.problems-list li {
+  margin-bottom: 0.4rem;
+}
+
+.problems-list code {
+  display: block;
+  color: var(--muted);
+}

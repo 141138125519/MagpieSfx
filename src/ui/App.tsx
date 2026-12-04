@@ -4,11 +4,12 @@ import { checkDuration } from '../core/validate';
 import { MessageArea } from './components/MessageArea';
 import { EffectsPanel } from './components/EffectsPanel';
 import { FilterPanel } from './components/FilterPanel';
-import { LibraryPanel } from './components/LibraryPanel';
+import { LibraryPanel, LOAD_PATCH_INPUT } from './components/LibraryPanel';
 import { ModulationPanel } from './components/ModulationPanel';
 import { NoisePanel } from './components/NoisePanel';
 import { NumberField } from './components/NumberField';
 import { OscillatorCard } from './components/OscillatorCard';
+import { ProblemsDialog } from './components/ProblemsDialog';
 import { Waveform } from './components/Waveform';
 import { roundDuration } from './numbers';
 import { effectField, effectFields, fixCount, modulatorField, oscillatorField, pageErrors, type Store } from './store';
@@ -203,6 +204,7 @@ export function App({ store }: { store: Store }) {
             const invalid = store.savePatch();
             if (invalid) document.getElementById(invalid)?.focus();
           }}
+          onLoadPatch={(file) => void store.loadPatchFile(file, () => document.getElementById(LOAD_PATCH_INPUT)?.click())}
           onLoadHistory={(id) => {
             if (store.loadHistory(id)) return;
             // The entry failed its check and was removed, so its button has gone.
@@ -285,6 +287,16 @@ export function App({ store }: { store: Store }) {
           </button>
         </section>
       </main>
+
+      {state.problems && (
+        <ProblemsDialog
+          problems={state.problems}
+          onClose={() => {
+            store.closeProblems();
+            document.getElementById('load-patch')?.focus();
+          }}
+        />
+      )}
 
       <footer>
         v{__APP_VERSION__} · MIT licence · <a href="https://github.com/141138125519/MagpieSfx">GitHub</a>
