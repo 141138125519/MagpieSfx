@@ -289,6 +289,21 @@ a {
   font-variant-numeric: tabular-nums;
 }
 
+.library-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  align-items: flex-start;
+  margin: 0.25rem 0 0.5rem;
+  padding: 0;
+  list-style: none;
+}
+
+h3 {
+  margin: 0.75rem 0 0;
+  font-size: 1rem;
+}
+
 footer {
   color: var(--muted);
   font-size: 0.9rem;

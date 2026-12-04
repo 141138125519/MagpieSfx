@@ -316,13 +316,15 @@ describe('preview actions', () => {
     it.each([
       ['turned off', (s: ReturnType<typeof createStore>) => s.setAutoPlay(false)],
       ['the Default preset is loaded', (s: ReturnType<typeof createStore>) => s.loadDefault()],
-    ])('cancels a waiting sound when %s', (_name, act) => {
+    ])('cancels a waiting sound when %s', async (name, act) => {
       const { player, store } = setup();
       store.setAutoPlay(true);
       store.setOscillator(1, { frequency: 500 });
       act(store);
-      vi.advanceTimersByTime(1000);
-      expect(player.play).not.toHaveBeenCalled();
+      await vi.advanceTimersByTimeAsync(1000);
+      // Loading a preset plays it with Auto-play on (D-41), never the sound it replaced.
+      const played = player.play.mock.calls.map(([p]) => p.oscillators[0]!.frequency);
+      expect(played).toEqual(name.includes('Default') ? [440] : []);
     });
   });
 });

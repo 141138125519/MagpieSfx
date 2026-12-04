@@ -321,3 +321,62 @@ describe('Randomise', () => {
     expect(result.violations).toEqual([]);
   });
 });
+
+describe('Library', () => {
+  const historyButtons = () => screen.queryAllByRole('button', { name: /^Default · \d\d:\d\d:\d\d$/ });
+
+  it('sits between Length and Preview, with an empty History', () => {
+    const library = screen.getByRole('region', { name: 'Library' });
+    const length = screen.getByRole('region', { name: 'Length' });
+    const preview = screen.getByRole('region', { name: 'Preview' });
+    expect(length.compareDocumentPosition(library) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(library.compareDocumentPosition(preview) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(screen.getByRole('heading', { name: 'Presets', level: 3 })).toBeTruthy();
+    expect(screen.getByRole('list', { name: 'Presets' })).toBeTruthy();
+    expect(screen.getByText('Sounds you play or export appear here.')).toBeTruthy();
+    expect(historyButtons()).toHaveLength(0);
+  });
+
+  it('lists a played sound and loads it back, keeping focus on its button', async () => {
+    await click('Play');
+    await click('Stop');
+    expect(historyButtons()).toHaveLength(1);
+    expect(screen.getByRole('list', { name: 'History' })).toBeTruthy();
+    type('osc-1-frequency', '600');
+    const entry = historyButtons()[0]!;
+    entry.focus();
+    await act(() => void fireEvent.click(entry));
+    expect(store.get().patch.oscillators[0]!.frequency).toBe(440);
+    expect(historyButtons()).toHaveLength(2);
+    expect(document.activeElement).toBe(entry);
+    expect(screen.getByRole('status').textContent).toMatch(/Loaded Default · /);
+  });
+
+  it('moves focus on when a bad entry is removed', async () => {
+    await click('Play');
+    await click('Stop');
+    const entry = historyButtons()[0]!;
+    // Spoil the stored entry so it fails its check.
+    (store.get().history[0]!.patch as { duration: number }).duration = 99;
+    entry.focus();
+    await act(() => void fireEvent.click(entry));
+    expect(historyButtons()).toHaveLength(0);
+    expect(document.activeElement?.id).toBe('preset-default');
+  });
+
+  it('loads the Default preset', async () => {
+    type('osc-1-frequency', '600');
+    await click('Default');
+    expect(store.get().patch.oscillators[0]!.frequency).toBe(440);
+    expect(historyButtons()).toHaveLength(1);
+  });
+
+  it('has no axe violations with History entries', async () => {
+    await click('Play');
+    await click('Stop');
+    type('osc-1-frequency', '600');
+    await click('Play');
+    const result = await axe.run(document.body, { rules: { 'color-contrast': { enabled: false } } });
+    expect(result.violations).toEqual([]);
+  });
+});

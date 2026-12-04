@@ -18,6 +18,8 @@ import {
   fieldsToFix,
   FIX_FIELDS_FIRST,
   SOUND_RANDOMISED,
+  LOADED_DEFAULT,
+  loadedEntry,
   modulatorAdded,
   modulatorLimit,
   modulatorRemoved,
@@ -32,6 +34,7 @@ import { randomisePatch } from '../engine/randomise';
 import { downloadBlob } from '../export/download';
 import { encodeWav } from '../export/wav';
 import { loadDefaultPreset } from '../presets';
+import { createHistory, historyLabel, type History, type HistoryEntry } from '../storage/history';
 
 /** The id of a number box on the page. */
 export type FieldName = string;
@@ -60,6 +63,8 @@ export interface Display {
 
 export interface State {
   patch: Patch;
+  /** The session's History, newest first (spec section 7.1). */
+  history: readonly HistoryEntry[];
   /** Null until the first render finishes. Out of date while any field is invalid. */
   display: Display | null;
   /** One per oscillator, so a card keeps its typed text and errors when another is removed. Not saved. */
@@ -158,11 +163,13 @@ function peakWarning(peak: number): AppError | null {
 
 /**
  * `render` makes the waveform. It reads `renderOffline` on each call so
- * tests can replace it.
+ * tests can replace it. `makeHistory` gets the function that shows
+ * W-STORAGE; by default History is kept in memory only.
  */
 export function createStore(
   player: Pick<LivePlayer, 'play' | 'stop'> = new LivePlayer(),
   render: (patch: Patch) => Promise<RenderResult> = (p) => renderOffline(p),
+  makeHistory: (onUnavailable: () => void) => History = () => createHistory({ storage: null }),
 ) {
   let nextId = 1;
   const newIds = (list: unknown[]) => list.map(() => nextId++);
@@ -170,6 +177,7 @@ export function createStore(
   const patch = loadDefaultPreset();
   let state: State = {
     patch,
+    history: [],
     display: null,
     oscillatorIds: newIds(patch.oscillators),
     modulatorIds: newIds(patch.modulation),
@@ -198,6 +206,15 @@ export function createStore(
   function set(change: Partial<State>) {
     state = { ...state, ...change };
     listeners.forEach((listener) => listener());
+  }
+
+  const history = makeHistory(() => show(banner('W-STORAGE', {})));
+  state = { ...state, history: [...history.entries()] };
+  history.start();
+
+  /** Adds the current sound to History, unless it is already the newest entry (D-39). */
+  function remember() {
+    if (history.add(state.patch)) set({ history: [...history.entries()] });
   }
 
   function announce(text: string, urgent: boolean) {
@@ -587,38 +604,21 @@ export function createStore(
       announce(FIX_FIELDS_FIRST, true);
       return invalid;
     }
+    remember();
     void play();
     return null;
   }
 
-  function loadDefault() {
-    const next = loadDefaultPreset();
+  /**
+   * Replaces the whole sound: stops it, gives every card a new id, clears
+   * field errors and renders at once. Auto-play plays it after the render
+   * (D-37, D-41). Callers add the old sound to History first.
+   */
+  function loadPatch(next: Patch, spoken: string, also: Partial<State> = {}) {
     stop();
     set({
+      ...also,
       patch: next,
-      oscillatorIds: newIds(next.oscillators),
-      modulatorIds: newIds(next.modulation),
-      effectIds: newIds(next.effects),
-      lastFilter: { ...DEFAULTS.addedFilter },
-      envelopeDepths: {},
-      revision: state.revision + 1,
-      fileName: defaultWavName(next.name),
-      fieldErrors: {},
-      banners: [],
-    });
-    lastPeakWarning = null;
-    void refresh();
-  }
-
-  /**
-   * Replaces the sound with a random one (spec section 5.4). Like Load
-   * Default it stops the sound and clears every field error, so it also
-   * works while a field is invalid. Auto-play plays it after the render (D-37).
-   */
-  function randomise(seed = crypto.getRandomValues(new Uint32Array(1))[0]!) {
-    const next = randomisePatch(state.patch, seed);
-    stop();
-    replacePatch(next, {
       oscillatorIds: newIds(next.oscillators),
       modulatorIds: newIds(next.modulation),
       effectIds: newIds(next.effects),
@@ -627,7 +627,44 @@ export function createStore(
       revision: state.revision + 1,
       fieldErrors: {},
     });
-    announce(SOUND_RANDOMISED, false);
+    playAfterRender = state.autoPlay;
+    announce(spoken, false);
+    void refresh();
+  }
+
+  function loadDefault() {
+    remember();
+    const next = loadDefaultPreset();
+    lastPeakWarning = null;
+    loadPatch(next, LOADED_DEFAULT, { fileName: defaultWavName(next.name), banners: [] });
+  }
+
+  /**
+   * Loads a History entry, after adding the current sound. An entry that
+   * fails its check is removed without a message (spec section 7.1).
+   * Returns whether it loaded.
+   */
+  function loadHistory(id: string): boolean {
+    const entry = state.history.find((e) => e.id === id);
+    if (!entry) return false;
+    const next = history.take(id);
+    if (!next) {
+      set({ history: [...history.entries()] });
+      return false;
+    }
+    remember();
+    loadPatch(next, loadedEntry(historyLabel(entry)));
+    return true;
+  }
+
+  /**
+   * Replaces the sound with a random one (spec section 5.4), after adding
+   * the current sound to History. Like Load Default it also works while a
+   * field is invalid.
+   */
+  function randomise(seed = crypto.getRandomValues(new Uint32Array(1))[0]!) {
+    remember();
+    loadPatch(randomisePatch(state.patch, seed), SOUND_RANDOMISED);
   }
 
   /** Returns the first invalid field, which should get focus, or null once the export has been tried. */
@@ -638,6 +675,7 @@ export function createStore(
       return invalid;
     }
     if (state.busy) return null;
+    remember();
 
     const { patch: current } = state;
     const { sampleRate, bitDepth } = current.export;
@@ -707,6 +745,7 @@ export function createStore(
     commitFileName: () => set({ fileName: normaliseWavName(state.fileName, state.patch.name) }),
     setFieldError,
     loadDefault,
+    loadHistory,
     randomise,
     refresh,
     exportWav,
