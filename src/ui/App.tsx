@@ -4,6 +4,7 @@ import { checkDuration } from '../core/validate';
 import { MessageArea } from './components/MessageArea';
 import { EffectsPanel } from './components/EffectsPanel';
 import { FilterPanel } from './components/FilterPanel';
+import { LibraryPanel } from './components/LibraryPanel';
 import { ModulationPanel } from './components/ModulationPanel';
 import { NoisePanel } from './components/NoisePanel';
 import { NumberField } from './components/NumberField';
@@ -56,7 +57,7 @@ export function App({ store }: { store: Store }) {
     if (pendingFocus.current === null) return;
     document.getElementById(pendingFocus.current)?.focus();
     pendingFocus.current = null;
-  }, [oscillatorIds, modulatorIds, effectIds]);
+  }, [oscillatorIds, modulatorIds, effectIds, state.history]);
 
   function focusWaveform(id: number | null) {
     if (id !== null) pendingFocus.current = oscillatorField(id, 'waveform');
@@ -194,6 +195,17 @@ export function App({ store }: { store: Store }) {
             onError={(message) => store.setFieldError('duration', message)}
           />
         </section>
+
+        <LibraryPanel
+          history={state.history}
+          onLoadDefault={store.loadDefault}
+          onLoadHistory={(id) => {
+            if (store.loadHistory(id)) return;
+            // The entry failed its check and was removed, so its button has gone.
+            const newest = store.get().history[0];
+            pendingFocus.current = newest ? `history-${newest.id}` : 'preset-default';
+          }}
+        />
 
         <section class="panel" aria-labelledby="preview-heading">
           <h2 id="preview-heading">Preview</h2>

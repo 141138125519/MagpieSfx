@@ -13,6 +13,7 @@ interface BannerParams {
   'E-UNEXPECTED': NoParams;
   'W-CLIPPING': { overDb: number };
   'W-SILENT': NoParams;
+  'W-STORAGE': NoParams;
   'I-EXPORTED': { fileName: string; bytes: number; sampleRate: number; bitDepth: number };
   'I-MODULATORS-REMOVED': { count: number; label: string };
 }
@@ -47,6 +48,11 @@ const BANNERS: { [C in BannerCode]: (p: BannerParams[C]) => { title: string; mes
   'W-SILENT': () => ({
     title: 'Sound is silent',
     message: 'This sound is silent. Check that an oscillator or the noise level is above zero.',
+  }),
+  // MVP wording: "Use Save patch to keep a sound." returns with patch files (FR-14).
+  'W-STORAGE': () => ({
+    title: 'History not kept',
+    message: "Your browser won't let MagpieSfx keep your sound history, so it will be lost when you close the tab.",
   }),
   'I-EXPORTED': ({ fileName, bytes, sampleRate, bitDepth }) => ({
     title: 'Export complete',
@@ -101,6 +107,10 @@ export const fieldsToFix = (count: number) =>
 export const FIX_FIELDS_FIRST = 'Fix the highlighted fields first.';
 
 export const SOUND_RANDOMISED = 'Sound randomised.';
+
+export const LOADED_DEFAULT = 'Loaded the Default preset.';
+
+export const loadedEntry = (label: string) => `Loaded ${label}.`;
 
 export const BROWSER_UNSUPPORTED = {
   message: 'MagpieSfx needs a current version of Chrome or Firefox on a desktop computer to make and save sounds.',
