@@ -191,3 +191,15 @@ it('has no axe violations with envelope cards and a timing error', async () => {
   const result = await axe.run(document.body, { rules: { 'color-contrast': { enabled: false } } });
   expect(result.violations.map((v) => `${v.id}: ${v.nodes.map((n) => n.html).join()}`)).toEqual([]);
 });
+
+it('shows how many fields need fixing while a shorter sound flags an envelope', async () => {
+  await click('Add envelope');
+  const messages = document.querySelector<HTMLElement>('[aria-label=Messages]')!;
+  expect(messages.hidden).toBe(true);
+  type('duration', '0.1');
+  expect(messages.hidden).toBe(false);
+  expect(messages.textContent).toContain('1 field needs fixing before you can play or export.');
+  expect(screen.queryByRole('button', { name: /Dismiss: Fix/ })).toBeNull();
+  type('duration', '0.5');
+  expect(messages.hidden).toBe(true);
+});

@@ -10,6 +10,7 @@ import {
   filterSwitched,
   envelopeNoTarget,
   fieldMessage,
+  fieldsToFix,
   FIX_FIELDS_FIRST,
   modulatorAdded,
   modulatorLimit,
@@ -93,6 +94,18 @@ export function pageErrors(state: State): Record<FieldName, string> {
     if (issue) errors[modulatorField(state.modulatorIds[i]!, 'timing')] = fieldMessage(issue);
   });
   return errors;
+}
+
+const timingErrors = (errors: Record<FieldName, string>) => Object.keys(errors).filter((f) => f.endsWith('-timing')).length;
+
+/**
+ * How many fields need fixing, shown while an edit has made another field
+ * invalid (D-13, spec section 9.2), because that field may be out of view.
+ * Null when there is no such error.
+ */
+export function fixCount(state: State): number | null {
+  const errors = pageErrors(state);
+  return timingErrors(errors) > 0 ? Object.keys(errors).length : null;
 }
 
 /** Shrinks a new envelope's times to fit a short sound, never past it. */
@@ -347,6 +360,14 @@ export function createStore(player: Pick<LivePlayer, 'play' | 'stop'> = new Live
     });
   }
 
+  /** A shorter sound can make envelopes too long, so new problems are announced. */
+  function setDuration(duration: number) {
+    const before = timingErrors(pageErrors(state));
+    changePatch({ duration });
+    const errors = pageErrors(state);
+    if (timingErrors(errors) > before) announce(fieldsToFix(Object.keys(errors).length), false);
+  }
+
   /** `also` is for state that has to change at the same moment as the patch. */
   function changePatch(change: Partial<Patch>, also: Partial<State> = {}) {
     replacePatch({ ...state.patch, ...change }, also);
@@ -509,7 +530,7 @@ export function createStore(player: Pick<LivePlayer, 'play' | 'stop'> = new Live
     setModulatorTarget,
     setFilterEnabled,
     setFilter,
-    setDuration: (duration: number) => changePatch({ duration }),
+    setDuration,
     setFileName: (fileName: string) => set({ fileName }),
     commitFileName: () => set({ fileName: normaliseWavName(state.fileName, state.patch.name) }),
     setFieldError,

@@ -1,4 +1,5 @@
 import type { AppError } from '../../errors/appError';
+import { fieldsToFix } from '../../errors/messages';
 import type { State } from '../store';
 
 const ICONS = { error: '⛔', warning: '⚠', info: 'ℹ', success: '✔' } as const;
@@ -7,6 +8,8 @@ const WORDS = { error: 'Error:', warning: 'Warning:', info: 'Information:', succ
 interface Props {
   banners: AppError[];
   announcement: State['announcement'];
+  /** Fields to fix, while an edit has made another field invalid. */
+  fixCount: number | null;
   onDismiss: (code: string) => void;
 }
 
@@ -14,7 +17,7 @@ interface Props {
  * The live regions are always on the page, because screen readers can miss
  * regions that are added with their text already inside.
  */
-export function MessageArea({ banners, announcement, onDismiss }: Props) {
+export function MessageArea({ banners, announcement, fixCount, onDismiss }: Props) {
   const { id, text, urgent } = announcement;
   return (
     <>
@@ -24,7 +27,22 @@ export function MessageArea({ banners, announcement, onDismiss }: Props) {
       <div class="visually-hidden" role="status">
         {!urgent && <span key={id}>{text}</span>}
       </div>
-      <section aria-label="Messages" hidden={banners.length === 0}>
+      <section aria-label="Messages" hidden={banners.length === 0 && fixCount === null}>
+        {/* Not dismissable: it goes away when the fields are fixed. */}
+        {fixCount !== null && (
+          <div class="banner banner-warning">
+            <span class="banner-icon" aria-hidden="true">
+              {ICONS.warning}
+            </span>
+            <div class="banner-body">
+              <p class="banner-title">
+                <span class="visually-hidden">{WORDS.warning} </span>
+                Fix the highlighted fields
+              </p>
+              <p>{fieldsToFix(fixCount)}</p>
+            </div>
+          </div>
+        )}
         {banners.map((b) => (
           <div key={b.code} class={`banner banner-${b.severity}`}>
             <span class="banner-icon" aria-hidden="true">
