@@ -1,13 +1,16 @@
 import { DEFAULTS } from './defaults';
-import { LIMITS, MAX_OSCILLATORS, NAME_MAX_LENGTH, SEED_MAX, type Limit } from './limits';
+import { LIMITS, MAX_MODULATORS, MAX_OSCILLATORS, NAME_MAX_LENGTH, SEED_MAX, type Limit } from './limits';
+import { parseTarget, TARGET_FORMS } from './targets';
 import {
   BIT_DEPTHS,
   FILTER_TYPES,
+  MODULATION_SOURCES,
   NOISE_TYPES,
   SAMPLE_RATES,
   WAVEFORMS,
   type BitDepth,
   type FilterType,
+  type Modulator,
   type NoiseType,
   type Oscillator,
   type Patch,
@@ -26,6 +29,9 @@ export type IssueCode =
   | 'too-few'
   | 'version-newer'
   | 'unknown-field'
+  /** A modulation target that needs something the patch does not have, such as a filter. */
+  | 'target-missing'
+  | 'target-range'
   /** A v1 feature that this build cannot play yet. */
   | 'unsupported';
 
@@ -90,6 +96,14 @@ export function checkGain(value: number, path = '$.oscillators[0].gain'): Issue 
   return checkRange(path, 'gain', value);
 }
 
+export function checkLfoRate(value: number, path = '$.modulation[0].rate'): Issue | null {
+  return checkRange(path, 'lfoRate', value, 'rate');
+}
+
+export function checkLfoDepth(value: number, path = '$.modulation[0].depth'): Issue | null {
+  return checkRange(path, 'lfoDepth', value, 'depth');
+}
+
 /** Pass `sampleRate` as null to skip the Nyquist check. */
 export function checkFrequency(
   value: number,
@@ -127,12 +141,19 @@ export function validatePatch(raw: unknown): ValidateResult {
     }
   };
 
-  const readNumber = (obj: Raw, field: NumberField, path: string, fallback?: number): number | null => {
+  /** `limit` names the field's limits, when they are not under its own name. */
+  const readNumber = (
+    obj: Raw,
+    field: string,
+    path: string,
+    fallback?: number,
+    limit: NumberField = field as NumberField,
+  ): number | null => {
     const value = obj[field] === undefined ? fallback : obj[field];
     if (value === undefined) add(path, 'required', { field });
     else if (typeof value !== 'number') add(path, 'type', { field, type: 'number' });
     else {
-      const issue = checkRange(path, field, value);
+      const issue = checkRange(path, limit, value, field);
       if (!issue) return value;
       issues.push(issue);
     }
@@ -247,12 +268,58 @@ export function validatePatch(raw: unknown): ValidateResult {
     }
   }
 
-  // v1 features: refused rather than silently left out of the sound.
-  for (const field of ['modulation', 'effects'] as const) {
-    const value = raw[field];
-    if (value === undefined) continue;
-    if (!Array.isArray(value)) add(`$.${field}`, 'type', { field, type: 'list' });
-    else if (value.length > 0) add(`$.${field}`, 'unsupported', { field });
+  // Targets are checked against the oscillators in the file, even ones with mistakes of their own.
+  const oscillatorCount = Array.isArray(raw.oscillators) ? raw.oscillators.length : null;
+  const readTarget = (obj: Raw, path: string): string | null => {
+    const value = obj.target;
+    if (value === undefined) add(path, 'required', { field: 'target' });
+    else if (typeof value !== 'string') add(path, 'type', { field: 'target', type: 'text' });
+    else {
+      const target = parseTarget(value);
+      if (!target) add(path, 'enum', { field: 'target', allowed: TARGET_FORMS, value });
+      else if (target.kind === 'filter' && raw.filter === undefined) {
+        add(path, 'target-missing', { target: value, thing: 'filter' });
+      } else if (target.kind === 'oscillator' && oscillatorCount !== null && target.index >= oscillatorCount) {
+        add(path, 'target-range', { target: value, count: oscillatorCount });
+      } else return value;
+    }
+    return null;
+  };
+
+  const modulation: Modulator[] = [];
+  if (raw.modulation !== undefined) {
+    if (!Array.isArray(raw.modulation)) add('$.modulation', 'type', { field: 'modulation', type: 'list' });
+    else {
+      const count = raw.modulation.length;
+      if (count > MAX_MODULATORS) add('$.modulation', 'too-many', { max: MAX_MODULATORS, value: count });
+      raw.modulation.forEach((m: unknown, i) => {
+        const path = `$.modulation[${i}]`;
+        if (!isObject(m)) {
+          add(path, 'type', { field: 'modulator', type: 'object' });
+          return;
+        }
+        const source = readEnum(m, 'source', MODULATION_SOURCES, `${path}.source`);
+        if (source === 'envelope') {
+          add(path, 'unsupported', { field: 'envelope' });
+          return;
+        }
+        if (source === null) return;
+        warnUnknown(m, ['source', 'target', 'waveform', 'rate', 'depth'], path);
+        const target = readTarget(m, `${path}.target`);
+        const waveform = readEnum<Waveform>(m, 'waveform', WAVEFORMS, `${path}.waveform`, DEFAULTS.lfoWaveform);
+        const rate = readNumber(m, 'rate', `${path}.rate`, undefined, 'lfoRate');
+        const depth = readNumber(m, 'depth', `${path}.depth`, undefined, 'lfoDepth');
+        if (target !== null && waveform !== null && rate !== null && depth !== null) {
+          modulation.push({ source, target, waveform, rate, depth });
+        }
+      });
+    }
+  }
+
+  // Effects are a v1 feature: refused rather than silently left out of the sound.
+  if (raw.effects !== undefined) {
+    if (!Array.isArray(raw.effects)) add('$.effects', 'type', { field: 'effects', type: 'list' });
+    else if (raw.effects.length > 0) add('$.effects', 'unsupported', { field: 'effects' });
   }
 
   if (issues.length > 0 || duration === null || sampleRate === null || bitDepth === null) {
@@ -270,7 +337,7 @@ export function validatePatch(raw: unknown): ValidateResult {
       oscillators,
       noise,
       ...(filter && { filter }),
-      modulation: [],
+      modulation,
       effects: [],
     },
   };

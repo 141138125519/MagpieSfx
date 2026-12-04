@@ -1,9 +1,20 @@
 import { DEFAULTS } from '../core/defaults';
-import { MAX_OSCILLATORS } from '../core/limits';
+import { MAX_MODULATORS, MAX_OSCILLATORS } from '../core/limits';
 import { defaultWavName, normaliseWavName } from '../core/slug';
-import type { Oscillator, Patch } from '../core/types';
+import { targetLabel, withoutFilter, withoutOscillator, type Pruned } from '../core/targets';
+import type { Lfo, Oscillator, Patch } from '../core/types';
 import type { AppError } from '../errors/appError';
-import { banner, filterSwitched, FIX_FIELDS_FIRST, oscillatorAdded, oscillatorLimit, oscillatorRemoved } from '../errors/messages';
+import {
+  banner,
+  filterSwitched,
+  FIX_FIELDS_FIRST,
+  modulatorAdded,
+  modulatorLimit,
+  modulatorRemoved,
+  oscillatorAdded,
+  oscillatorLimit,
+  oscillatorRemoved,
+} from '../errors/messages';
 import { AudioBlockedError, AudioInitError, LivePlayer } from '../engine/live';
 import { renderOffline, type RenderResult } from '../engine/offline';
 import { downloadBlob } from '../export/download';
@@ -15,10 +26,14 @@ export type FieldName = string;
 
 export const oscillatorField = (id: number, field: 'waveform' | 'frequency' | 'detune' | 'gain') => `osc-${id}-${field}`;
 
+export const modulatorField = (id: number, field: 'target' | 'waveform' | 'rate' | 'depth') => `mod-${id}-${field}`;
+
 export interface State {
   patch: Patch;
   /** One per oscillator, so a card keeps its typed text and errors when another is removed. Not saved. */
   oscillatorIds: number[];
+  /** One per modulator, for the same reason. Not saved. */
+  modulatorIds: number[];
   /** Goes up when a whole patch is loaded, so fields drop any half-typed text. */
   revision: number;
   fileName: string;
@@ -50,6 +65,7 @@ function fieldOrder(state: State): FieldName[] {
     ]),
     'noise-gain',
     ...(state.patch.filter ? ['filter-frequency', 'filter-q'] : []),
+    ...state.modulatorIds.flatMap((id) => [modulatorField(id, 'rate'), modulatorField(id, 'depth')]),
     'duration',
   ];
 }
@@ -60,12 +76,13 @@ const errorDetails = (error: unknown) => [error instanceof Error ? `${error.name
 
 export function createStore(player: Pick<LivePlayer, 'play' | 'stop'> = new LivePlayer()) {
   let nextId = 1;
-  const newIds = (patch: Patch) => patch.oscillators.map(() => nextId++);
+  const newIds = (list: unknown[]) => list.map(() => nextId++);
 
   const patch = loadDefaultPreset();
   let state: State = {
     patch,
-    oscillatorIds: newIds(patch),
+    oscillatorIds: newIds(patch.oscillators),
+    modulatorIds: newIds(patch.modulation),
     lastFilter: { ...DEFAULTS.addedFilter },
     revision: 0,
     fileName: defaultWavName(patch.name),
@@ -126,13 +143,37 @@ export function createStore(player: Pick<LivePlayer, 'play' | 'stop'> = new Live
   function setFilterEnabled(on: boolean) {
     const { filter, ...rest } = state.patch;
     if (on === (filter !== undefined)) return;
-    if (on) replacePatch({ ...rest, filter: { ...state.lastFilter } });
-    else {
-      // Errors on hidden fields would block Play and Export with nothing to fix.
-      const fieldErrors = Object.fromEntries(Object.entries(state.fieldErrors).filter(([f]) => !f.startsWith('filter-')));
-      replacePatch(rest, { lastFilter: filter!, fieldErrors });
+    if (on) {
+      replacePatch({ ...rest, filter: { ...state.lastFilter } });
+      announce(filterSwitched(on), false);
+      return;
     }
-    announce(filterSwitched(on), false);
+    // Errors on hidden fields would block Play and Export with nothing to fix.
+    const pruned = withoutFilter(rest.modulation);
+    const { modulatorIds, fieldErrors } = afterPruning(pruned, (f) => f.startsWith('filter-'));
+    replacePatch({ ...rest, modulation: pruned.modulation }, { lastFilter: filter!, modulatorIds, fieldErrors });
+    reportRemoved(pruned, targetLabel('filter.frequency'), filterSwitched(on));
+  }
+
+  /** The modulator ids and field errors left after D-14 removes modulators. `gone` matches other fields that went too. */
+  function afterPruning({ kept }: Pruned, gone: (field: FieldName) => boolean) {
+    const removed = state.modulatorIds.filter((_, i) => !kept[i]).map((id) => `mod-${id}-`);
+    const fieldErrors = Object.fromEntries(
+      Object.entries(state.fieldErrors).filter(([f]) => !gone(f) && !removed.some((prefix) => f.startsWith(prefix))),
+    );
+    return { modulatorIds: state.modulatorIds.filter((_, i) => kept[i]), fieldErrors };
+  }
+
+  /** Says what changed, adding I-MODULATORS-REMOVED if D-14 removed any modulators. */
+  function reportRemoved({ kept }: Pruned, label: string, text: string) {
+    const count = kept.filter((k) => !k).length;
+    if (count === 0) {
+      announce(text, false);
+      return;
+    }
+    const removed = banner('I-MODULATORS-REMOVED', { count, label });
+    // Spoken together, because a second announcement would cut off the first.
+    show(removed, `${text} ${spokenText(removed)}`);
   }
 
   function setFilter(change: Partial<NonNullable<Patch['filter']>>) {
@@ -165,12 +206,49 @@ export function createStore(player: Pick<LivePlayer, 'play' | 'stop'> = new Live
     if (index < 0 || state.oscillatorIds.length === 1) return null;
     const oscillatorIds = state.oscillatorIds.filter((other) => other !== id);
     const prefix = oscillatorField(id, 'frequency').replace(/frequency$/, '');
-    const fieldErrors = Object.fromEntries(
-      Object.entries(state.fieldErrors).filter(([field]) => !field.startsWith(prefix)),
+    const pruned = withoutOscillator(state.patch.modulation, index);
+    const { modulatorIds, fieldErrors } = afterPruning(pruned, (f) => f.startsWith(prefix));
+    changePatch(
+      { oscillators: state.patch.oscillators.filter((_, i) => i !== index), modulation: pruned.modulation },
+      { oscillatorIds, modulatorIds, fieldErrors },
     );
-    changePatch({ oscillators: state.patch.oscillators.filter((_, i) => i !== index) }, { oscillatorIds, fieldErrors });
-    announce(oscillatorRemoved(index + 1, oscillatorIds.length), false);
+    reportRemoved(pruned, `Oscillator ${index + 1}`, oscillatorRemoved(index + 1, oscillatorIds.length));
     return oscillatorIds[Math.min(index, oscillatorIds.length - 1)] ?? null;
+  }
+
+  /** Returns the new modulator's id, or null if there is no room. */
+  function addLfo(): number | null {
+    const { modulation } = state.patch;
+    if (modulation.length >= MAX_MODULATORS) {
+      announce(modulatorLimit(MAX_MODULATORS), false);
+      return null;
+    }
+    const id = nextId++;
+    changePatch(
+      { modulation: [...modulation, { ...DEFAULTS.addedLfo }] },
+      { modulatorIds: [...state.modulatorIds, id] },
+    );
+    announce(modulatorAdded(modulation.length + 1, 'LFO'), false);
+    return id;
+  }
+
+  /** Returns the id of the modulator that should get focus, or null if none are left. */
+  function removeModulator(id: number): number | null {
+    const index = state.modulatorIds.indexOf(id);
+    if (index < 0) return null;
+    const modulatorIds = state.modulatorIds.filter((other) => other !== id);
+    const prefix = `mod-${id}-`;
+    const fieldErrors = Object.fromEntries(Object.entries(state.fieldErrors).filter(([f]) => !f.startsWith(prefix)));
+    changePatch({ modulation: state.patch.modulation.filter((_, i) => i !== index) }, { modulatorIds, fieldErrors });
+    announce(modulatorRemoved(index + 1, modulatorIds.length), false);
+    return modulatorIds[Math.min(index, modulatorIds.length - 1)] ?? null;
+  }
+
+  function setLfo(id: number, change: Partial<Omit<Lfo, 'source'>>) {
+    const index = state.modulatorIds.indexOf(id);
+    changePatch({
+      modulation: state.patch.modulation.map((m, i) => (i === index && m.source === 'lfo' ? { ...m, ...change } : m)),
+    });
   }
 
   /** `also` is for state that has to change at the same moment as the patch. */
@@ -246,7 +324,8 @@ export function createStore(player: Pick<LivePlayer, 'play' | 'stop'> = new Live
     stop();
     set({
       patch: next,
-      oscillatorIds: newIds(next),
+      oscillatorIds: newIds(next.oscillators),
+      modulatorIds: newIds(next.modulation),
       lastFilter: { ...DEFAULTS.addedFilter },
       revision: state.revision + 1,
       fileName: defaultWavName(next.name),
@@ -319,6 +398,9 @@ export function createStore(player: Pick<LivePlayer, 'play' | 'stop'> = new Live
     addOscillator,
     removeOscillator,
     setNoise,
+    addLfo,
+    removeModulator,
+    setLfo,
     setFilterEnabled,
     setFilter,
     setDuration: (duration: number) => changePatch({ duration }),

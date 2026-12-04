@@ -30,3 +30,8 @@ export function roundQ(q: number): number {
 export function roundDuration(seconds: number): number {
   return Math.round(seconds * 100) / 100;
 }
+
+/** Three significant figures, like Q. */
+export function roundRate(hz: number): number {
+  return Number(hz.toPrecision(3));
+}

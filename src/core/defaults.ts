@@ -11,4 +11,7 @@ export const DEFAULTS = {
   addedFilter: { type: 'lowpass', frequency: 2000, q: 0.707 },
   noiseType: 'white',
   noiseGain: 0,
+  lfoWaveform: 'sine',
+  /** For an LFO added on the page: a light vibrato on the first oscillator (D-25). */
+  addedLfo: { source: 'lfo', target: 'oscillators.0.frequency', waveform: 'sine', rate: 6, depth: 0.02 },
 } as const;

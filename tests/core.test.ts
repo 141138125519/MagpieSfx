@@ -154,8 +154,8 @@ describe('validatePatch', () => {
   });
 
   it('refuses v1 features rather than leaving them out of the sound', () => {
-    expect(issues({ ...minimal(), modulation: [{}], effects: [{}] })).toEqual([
-      '$.modulation unsupported',
+    expect(issues({ ...minimal(), modulation: [{ source: 'envelope' }], effects: [{}] })).toEqual([
+      '$.modulation[0] unsupported',
       '$.effects unsupported',
     ]);
   });

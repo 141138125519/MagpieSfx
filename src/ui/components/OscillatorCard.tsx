@@ -7,7 +7,7 @@ import { GainField } from './GainField';
 import { NumberField } from './NumberField';
 import { SelectField } from './SelectField';
 
-const WAVEFORM_LABELS: Record<Waveform, string> = {
+export const WAVEFORM_LABELS: Record<Waveform, string> = {
   sine: 'Sine',
   square: 'Square',
   sawtooth: 'Sawtooth',

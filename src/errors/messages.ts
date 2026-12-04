@@ -14,6 +14,7 @@ interface BannerParams {
   'W-CLIPPING': { overDb: number };
   'W-SILENT': NoParams;
   'I-EXPORTED': { fileName: string; bytes: number; sampleRate: number; bitDepth: number };
+  'I-MODULATORS-REMOVED': { count: number; label: string };
 }
 
 const BANNERS: { [C in BannerCode]: (p: BannerParams[C]) => { title: string; message: string } } = {
@@ -51,6 +52,10 @@ const BANNERS: { [C in BannerCode]: (p: BannerParams[C]) => { title: string; mes
     title: 'Export complete',
     message: `Saved ${fileName} (${(bytes / 1024).toFixed(1)} KB, ${sampleRate} Hz, ${bitDepth}-bit).`,
   }),
+  'I-MODULATORS-REMOVED': ({ count, label }) => ({
+    title: 'Modulators removed',
+    message: `Removed ${count} ${count === 1 ? 'modulator' : 'modulators'} that controlled ${label}.`,
+  }),
 };
 
 export function banner<C extends BannerCode>(
@@ -71,6 +76,10 @@ export function fieldMessage({ code, params }: Issue): string {
 export const oscillatorAdded = (number: number) => `Oscillator ${number} added.`;
 export const oscillatorRemoved = (number: number, left: number) => `Oscillator ${number} removed. ${left} left.`;
 export const oscillatorLimit = (max: number) => `A sound can have at most ${max} oscillators.`;
+
+export const modulatorAdded = (number: number, kind: string) => `Modulator ${number} added: ${kind}.`;
+export const modulatorRemoved = (number: number, left: number) => `Modulator ${number} removed. ${left} left.`;
+export const modulatorLimit = (max: number) => `A sound can have at most ${max} modulators.`;
 
 export const filterSwitched = (on: boolean) => (on ? 'Filter on.' : 'Filter off.');
 

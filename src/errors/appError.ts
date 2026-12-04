@@ -20,6 +20,7 @@ export const BANNER_SEVERITY = {
   'W-CLIPPING': 'warning',
   'W-SILENT': 'warning',
   'I-EXPORTED': 'success',
+  'I-MODULATORS-REMOVED': 'info',
 } as const satisfies Record<string, Severity>;
 
 export type BannerCode = keyof typeof BANNER_SEVERITY;
