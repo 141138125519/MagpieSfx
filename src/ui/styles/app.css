@@ -183,6 +183,10 @@ button.primary {
   font-weight: 600;
 }
 
+button.secondary {
+  margin-top: 0.75rem;
+}
+
 button[aria-disabled='true'] {
   border-color: var(--border);
   background: var(--panel);

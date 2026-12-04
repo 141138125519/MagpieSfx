@@ -17,6 +17,7 @@ import {
   fieldMessage,
   fieldsToFix,
   FIX_FIELDS_FIRST,
+  SOUND_RANDOMISED,
   modulatorAdded,
   modulatorLimit,
   modulatorRemoved,
@@ -27,6 +28,7 @@ import {
 import { AudioBlockedError, AudioInitError, LivePlayer } from '../engine/live';
 import { CLIPPING_PEAK, SILENT_PEAK } from '../engine/columns';
 import { renderOffline, type RenderResult } from '../engine/offline';
+import { randomisePatch } from '../engine/randomise';
 import { downloadBlob } from '../export/download';
 import { encodeWav } from '../export/wav';
 import { loadDefaultPreset } from '../presets';
@@ -608,6 +610,26 @@ export function createStore(
     void refresh();
   }
 
+  /**
+   * Replaces the sound with a random one (spec section 5.4). Like Load
+   * Default it stops the sound and clears every field error, so it also
+   * works while a field is invalid. Auto-play plays it after the render (D-37).
+   */
+  function randomise(seed = crypto.getRandomValues(new Uint32Array(1))[0]!) {
+    const next = randomisePatch(state.patch, seed);
+    stop();
+    replacePatch(next, {
+      oscillatorIds: newIds(next.oscillators),
+      modulatorIds: newIds(next.modulation),
+      effectIds: newIds(next.effects),
+      lastFilter: next.filter ? { ...next.filter } : { ...DEFAULTS.addedFilter },
+      envelopeDepths: {},
+      revision: state.revision + 1,
+      fieldErrors: {},
+    });
+    announce(SOUND_RANDOMISED, false);
+  }
+
   /** Returns the first invalid field, which should get focus, or null once the export has been tried. */
   async function exportWav(): Promise<FieldName | null> {
     const invalid = firstInvalid();
@@ -685,6 +707,7 @@ export function createStore(
     commitFileName: () => set({ fileName: normaliseWavName(state.fileName, state.patch.name) }),
     setFieldError,
     loadDefault,
+    randomise,
     refresh,
     exportWav,
     togglePlay,

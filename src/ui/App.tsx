@@ -198,19 +198,27 @@ export function App({ store }: { store: Store }) {
         <section class="panel" aria-labelledby="preview-heading">
           <h2 id="preview-heading">Preview</h2>
           <Waveform display={state.display} stale={blocked} />
-          <button
-            id="play"
-            type="button"
-            class="primary"
-            aria-disabled={blocked && !playing ? 'true' : undefined}
-            aria-describedby="play-help"
-            aria-keyshortcuts="Control+Enter Meta+Enter"
-            onClick={onTogglePlay}
-          >
-            {playing ? 'Stop' : 'Play'}
-          </button>
+          <div class="button-row">
+            <button
+              id="play"
+              type="button"
+              class="primary"
+              aria-disabled={blocked && !playing ? 'true' : undefined}
+              aria-describedby="play-help"
+              aria-keyshortcuts="Control+Enter Meta+Enter"
+              onClick={onTogglePlay}
+            >
+              {playing ? 'Stop' : 'Play'}
+            </button>
+            <button id="randomise" type="button" class="secondary" aria-describedby="randomise-help" onClick={() => store.randomise()}>
+              Randomise
+            </button>
+          </div>
           <p id="play-help" class="help">
             Or press Ctrl+Enter (Cmd+Enter on a Mac) anywhere on the page.
+          </p>
+          <p id="randomise-help" class="help">
+            Makes a new random sound effect.
           </p>
           <div class="field">
             <label class="check">
