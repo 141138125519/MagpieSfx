@@ -25,6 +25,7 @@ import {
   oscillatorRemoved,
 } from '../errors/messages';
 import { AudioBlockedError, AudioInitError, LivePlayer } from '../engine/live';
+import { CLIPPING_PEAK, SILENT_PEAK } from '../engine/columns';
 import { renderOffline, type RenderResult } from '../engine/offline';
 import { downloadBlob } from '../export/download';
 import { encodeWav } from '../export/wav';
@@ -46,8 +47,19 @@ export const effectField = (id: number, field: string) => `fx-${id}-${field}`;
 /** An effect's number fields, in page order. */
 export const effectFields = (type: EffectType) => Object.keys(EFFECT_FIELDS[type]);
 
+/** The last background render, drawn as the waveform (spec section 5.3). */
+export interface Display {
+  samples: Float32Array;
+  peak: number;
+  sampleRate: number;
+  /** The patch it was rendered from. */
+  patch: Patch;
+}
+
 export interface State {
   patch: Patch;
+  /** Null until the first render finishes. Out of date while any field is invalid. */
+  display: Display | null;
   /** One per oscillator, so a card keeps its typed text and errors when another is removed. Not saved. */
   oscillatorIds: number[];
   /** One per modulator, for the same reason. Not saved. */
@@ -70,13 +82,10 @@ export interface State {
   announcement: { id: number; text: string; urgent: boolean };
 }
 
-/** Full scale plus a little room for rounding error (spec section 9.4). */
-const CLIPPING_PEAK = 1.0001;
-/** Quieter than this counts as silent (spec section 9.4). */
-const SILENT_PEAK = 0.0001;
 const MAX_BANNERS = 3;
 const BANNER_SECONDS = 6;
-const AUTO_PLAY_DELAY_MS = 150;
+/** How long after the last change the background render starts (spec section 5.3). */
+const RENDER_DELAY_MS = 150;
 /** Every number box in page order, used to find the first invalid one. */
 function fieldOrder(state: State): FieldName[] {
   return [
@@ -138,13 +147,28 @@ const spokenText = ({ severity, message }: AppError) => `${severity === 'success
 
 const errorDetails = (error: unknown) => [error instanceof Error ? `${error.name}: ${error.message}` : String(error)];
 
-export function createStore(player: Pick<LivePlayer, 'play' | 'stop'> = new LivePlayer()) {
+/** The warning a render's peak calls for, if any. */
+function peakWarning(peak: number): AppError | null {
+  if (peak > CLIPPING_PEAK) return banner('W-CLIPPING', { overDb: 20 * Math.log10(peak) });
+  if (peak < SILENT_PEAK) return banner('W-SILENT', {});
+  return null;
+}
+
+/**
+ * `render` makes the waveform. It reads `renderOffline` on each call so
+ * tests can replace it.
+ */
+export function createStore(
+  player: Pick<LivePlayer, 'play' | 'stop'> = new LivePlayer(),
+  render: (patch: Patch) => Promise<RenderResult> = (p) => renderOffline(p),
+) {
   let nextId = 1;
   const newIds = (list: unknown[]) => list.map(() => nextId++);
 
   const patch = loadDefaultPreset();
   let state: State = {
     patch,
+    display: null,
     oscillatorIds: newIds(patch.oscillators),
     modulatorIds: newIds(patch.modulation),
     effectIds: newIds(patch.effects),
@@ -161,7 +185,13 @@ export function createStore(player: Pick<LivePlayer, 'play' | 'stop'> = new Live
   };
   const listeners = new Set<() => void>();
   const timers = new Map<string, ReturnType<typeof setTimeout>>();
-  let autoPlayTimer: ReturnType<typeof setTimeout> | undefined;
+  let renderTimer: ReturnType<typeof setTimeout> | undefined;
+  /** Goes up with each render, so a slower, older one is thrown away. */
+  let renderToken = 0;
+  /** Auto-play is waiting for the next render. */
+  let playAfterRender = false;
+  /** The peak warning from the last render, so it is only spoken when it first appears (D-34). */
+  let lastPeakWarning: string | null = null;
 
   function set(change: Partial<State>) {
     state = { ...state, ...change };
@@ -199,6 +229,8 @@ export function createStore(player: Pick<LivePlayer, 'play' | 'stop'> = new Live
     if (message === null) delete fieldErrors[field];
     else fieldErrors[field] = message;
     set({ fieldErrors });
+    // The waveform was left out of date while the field was invalid.
+    if (message === null && state.display?.patch !== state.patch) scheduleRender();
   }
 
   function setOscillator(id: number, change: Partial<Oscillator>) {
@@ -441,15 +473,66 @@ export function createStore(player: Pick<LivePlayer, 'play' | 'stop'> = new Live
     // Leaving a field also sends its value, so check that something really changed.
     const changed = JSON.stringify(patch) !== JSON.stringify(state.patch);
     set({ ...also, patch });
-    if (!changed || !state.autoPlay) return;
-    clearTimeout(autoPlayTimer);
-    autoPlayTimer = setTimeout(() => {
-      if (!firstInvalid()) void play();
-    }, AUTO_PLAY_DELAY_MS);
+    if (!changed) return;
+    if (state.autoPlay) playAfterRender = true;
+    scheduleRender();
+  }
+
+  function scheduleRender() {
+    clearTimeout(renderTimer);
+    renderTimer = setTimeout(() => void refresh(), RENDER_DELAY_MS);
+  }
+
+  /**
+   * Renders the waveform now, unless a field is invalid, in which case the
+   * last one stays, shown as out of date. Auto-play waits for this (spec section 5.3).
+   */
+  async function refresh(): Promise<void> {
+    clearTimeout(renderTimer);
+    if (firstInvalid()) {
+      playAfterRender = false;
+      return;
+    }
+    const token = ++renderToken;
+    const { patch } = state;
+    let result: RenderResult;
+    try {
+      result = await render(patch);
+    } catch (error) {
+      if (token !== renderToken) return;
+      console.error(error);
+      playAfterRender = false;
+      show(
+        banner('E-RENDER-FAIL', {}, {
+          details: errorDetails(error),
+          actions: [{ label: 'Retry', run: () => void refresh() }, { label: 'Load Default preset', run: loadDefault }],
+        }),
+      );
+      return;
+    }
+    if (token !== renderToken) return;
+    dismiss('E-RENDER-FAIL');
+    set({ display: { samples: result.samples, peak: result.peak, sampleRate: patch.export.sampleRate, patch } });
+    showPeakWarning(peakWarning(result.peak));
+    if (playAfterRender && state.autoPlay && !firstInvalid()) void play();
+    playAfterRender = false;
+  }
+
+  /**
+   * Shows or clears W-CLIPPING and W-SILENT as the sound changes. A warning
+   * is spoken when it first appears; after that its figure is updated
+   * quietly, and once dismissed it stays away until the problem goes and comes back (D-34).
+   */
+  function showPeakWarning(warning: AppError | null) {
+    const code = warning?.code ?? null;
+    ['W-CLIPPING', 'W-SILENT'].filter((c) => c !== code).forEach(dismiss);
+    if (warning && code !== lastPeakWarning) show(warning);
+    else if (warning) set({ banners: state.banners.map((b) => (b.code === code ? warning : b)) });
+    lastPeakWarning = code;
   }
 
   function setAutoPlay(autoPlay: boolean) {
-    clearTimeout(autoPlayTimer);
+    playAfterRender = false;
     set({ autoPlay });
   }
 
@@ -462,7 +545,7 @@ export function createStore(player: Pick<LivePlayer, 'play' | 'stop'> = new Live
   };
 
   async function play(): Promise<void> {
-    clearTimeout(autoPlayTimer);
+    playAfterRender = false;
     ['E-AUDIO-INIT', 'E-AUDIO-BLOCKED', 'E-RENDER-FAIL'].forEach(dismiss);
     set({ playing: true });
     try {
@@ -486,7 +569,7 @@ export function createStore(player: Pick<LivePlayer, 'play' | 'stop'> = new Live
   }
 
   function stop() {
-    clearTimeout(autoPlayTimer);
+    playAfterRender = false;
     player.stop();
     set({ playing: false });
   }
@@ -521,6 +604,8 @@ export function createStore(player: Pick<LivePlayer, 'play' | 'stop'> = new Live
       fieldErrors: {},
       banners: [],
     });
+    lastPeakWarning = null;
+    void refresh();
   }
 
   /** Returns the first invalid field, which should get focus, or null once the export has been tried. */
@@ -539,9 +624,9 @@ export function createStore(player: Pick<LivePlayer, 'play' | 'stop'> = new Live
     ['E-RENDER-FAIL', 'E-EXPORT-FAIL', 'W-CLIPPING', 'W-SILENT'].forEach(dismiss);
     set({ busy: true, fileName });
     try {
-      let render: RenderResult;
+      let rendered: RenderResult;
       try {
-        render = await renderOffline(current);
+        rendered = await renderOffline(current);
       } catch (error) {
         console.error(error);
         show(
@@ -553,15 +638,11 @@ export function createStore(player: Pick<LivePlayer, 'play' | 'stop'> = new Live
         return null;
       }
       try {
-        const wav = encodeWav(render.samples, sampleRate, bitDepth);
+        const wav = encodeWav(rendered.samples, sampleRate, bitDepth);
         downloadBlob(new Blob([wav], { type: 'audio/wav' }), fileName);
         const exported = banner('I-EXPORTED', { fileName, bytes: wav.byteLength, sampleRate, bitDepth });
-        const warning =
-          render.peak > CLIPPING_PEAK
-            ? banner('W-CLIPPING', { overDb: 20 * Math.log10(render.peak) })
-            : render.peak < SILENT_PEAK
-              ? banner('W-SILENT', {})
-              : null;
+        const warning = peakWarning(rendered.peak);
+        lastPeakWarning = warning?.code ?? null;
         if (warning) show(warning);
         // Spoken together, because a second announcement would cut off the first.
         show(exported, [exported, ...(warning ? [warning] : [])].map(spokenText).join(' '));
@@ -604,6 +685,7 @@ export function createStore(player: Pick<LivePlayer, 'play' | 'stop'> = new Live
     commitFileName: () => set({ fileName: normaliseWavName(state.fileName, state.patch.name) }),
     setFieldError,
     loadDefault,
+    refresh,
     exportWav,
     togglePlay,
     setAutoPlay,

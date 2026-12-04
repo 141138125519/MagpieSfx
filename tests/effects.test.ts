@@ -358,12 +358,12 @@ describe('effects in the store', () => {
     expect(store.get().announcement.text).toBe('Effect 2 added: reverb.');
   });
 
-  it('plays a change with Auto-play, and Load Default removes every effect', () => {
-    const store = createStore(player);
+  it('plays a change with Auto-play, after the waveform render, and Load Default removes every effect', async () => {
+    const store = createStore(player, () => Promise.resolve({ samples: new Float32Array(10), peak: 0.5, renderMs: 0 }));
     const id = store.addEffect('distortion')!;
     store.setAutoPlay(true);
     store.setEffect(id, { mix: 1 });
-    vi.advanceTimersByTime(150);
+    await vi.advanceTimersByTimeAsync(150);
     expect(player.play).toHaveBeenCalledOnce();
     store.loadDefault();
     expect(store.get().patch.effects).toEqual([]);
