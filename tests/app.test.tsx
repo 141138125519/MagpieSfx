@@ -203,3 +203,45 @@ it('shows how many fields need fixing while a shorter sound flags an envelope', 
   type('duration', '0.5');
   expect(messages.hidden).toBe(true);
 });
+
+it('adds an effect with the list and button, and moves focus to its first box', async () => {
+  expect((document.getElementById('effect-type') as HTMLSelectElement).value).toBe('distortion');
+  await click('Add effect');
+  const [id] = store.get().effectIds;
+  expect(screen.getByRole('group', { name: 'Effect 1: Distortion' })).toBeTruthy();
+  expect(document.activeElement?.id).toBe(`fx-${id}-amount`);
+});
+
+it('keeps focus on a Move button and marks the ends unavailable', async () => {
+  await click('Add effect');
+  await click('Add effect');
+  const [first, second] = store.get().effectIds;
+  expect(screen.getByRole('button', { name: 'Move effect 1 up' }).getAttribute('aria-disabled')).toBe('true');
+  expect(screen.getByRole('button', { name: 'Move effect 2 down' }).getAttribute('aria-disabled')).toBe('true');
+  await click('Move effect 2 up');
+  expect(store.get().effectIds).toEqual([second, first]);
+  expect(document.activeElement?.id).toBe(`fx-${second}-up`);
+  expect(document.activeElement?.getAttribute('aria-disabled')).toBe('true');
+  await click('Move effect 1 up');
+  expect(store.get().effectIds).toEqual([second, first]);
+  expect(document.activeElement?.id).toBe(`fx-${second}-up`);
+});
+
+it('moves focus to the next effect after Remove, or the list when none are left', async () => {
+  await click('Add effect');
+  await click('Add effect');
+  const [, second] = store.get().effectIds;
+  await click('Remove effect 1');
+  expect(document.activeElement?.id).toBe(`fx-${second}-amount`);
+  await click('Remove effect 1');
+  expect(document.activeElement?.id).toBe('effect-type');
+});
+
+it('keeps Add effect focusable at the limit, and has no axe violations with effects', async () => {
+  for (let i = 0; i < 7; i++) await click('Add effect');
+  expect(store.get().patch.effects).toHaveLength(6);
+  expect(screen.getByRole('button', { name: 'Add effect' }).getAttribute('aria-disabled')).toBe('true');
+  type(`fx-${store.get().effectIds[0]}-mix`, '2');
+  const result = await axe.run(document.body, { rules: { 'color-contrast': { enabled: false } } });
+  expect(result.violations.map((v) => `${v.id}: ${v.nodes.map((n) => n.html).join()}`)).toEqual([]);
+});

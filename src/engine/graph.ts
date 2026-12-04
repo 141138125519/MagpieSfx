@@ -1,4 +1,4 @@
-import type { Envelope, FilterType, Lfo, Patch } from '../core/types';
+import type { Effect, Envelope, FilterType, Lfo, Patch } from '../core/types';
 import { frameCount } from './frames';
 import { generateNoise } from './noise';
 
@@ -12,6 +12,23 @@ export const FADE_SECONDS = 0.002;
  */
 export function biquadQ(type: FilterType, q: number): number {
   return type === 'lowpass' || type === 'highpass' ? 20 * Math.log10(q) : q;
+}
+
+/** Points in the distortion curve. Odd, so the middle point maps silence to silence. */
+const CURVE_POINTS = 2049;
+
+/**
+ * The distortion curve: tanh(k·x) / tanh(k) with k = 50 × amount (D-29).
+ * At amount 0 it is a straight line, so the sound passes through unchanged.
+ */
+export function distortionCurve(amount: number): Float32Array<ArrayBuffer> {
+  const k = 50 * amount;
+  const curve = new Float32Array(CURVE_POINTS);
+  for (let i = 0; i < CURVE_POINTS; i++) {
+    const x = (2 * i) / (CURVE_POINTS - 1) - 1;
+    curve[i] = k === 0 ? x : Math.tanh(k * x) / Math.tanh(k);
+  }
+  return curve;
 }
 
 /**
@@ -128,15 +145,45 @@ export function buildGraph(
   // The master volume is always 1, so it is only built when something modulates it.
   const master: AudioNode = modulated('master.gain') ? volume('master.gain', 1, fade) : fade;
 
-  // Without a filter, the sources go straight to the master volume, as before.
-  let mix: AudioNode = master;
+  /**
+   * One effect between `output` and what comes before it. Mix is a
+   * crossfade: the plain sound at 1 - mix, the effect at mix (D-29).
+   * Returns its input.
+   */
+  function effect(settings: Effect, output: AudioNode): AudioNode {
+    const input = ctx.createGain();
+    const dry = ctx.createGain();
+    dry.gain.value = 1 - settings.mix;
+    input.connect(dry).connect(output);
+    const wet = ctx.createGain();
+    wet.gain.value = settings.mix;
+    wet.connect(output);
+    switch (settings.type) {
+      case 'distortion': {
+        const shaper = ctx.createWaveShaper();
+        shaper.curve = distortionCurve(settings.amount);
+        shaper.oversample = '4x';
+        input.connect(shaper).connect(wet);
+        break;
+      }
+      default:
+        throw new Error(`The ${settings.type} effect is not built yet.`);
+    }
+    return input;
+  }
+
+  // Effects run in patch order, so they are built backwards from the master volume.
+  const effects = patch.effects.reduceRight<AudioNode>((output, settings) => effect(settings, output), master);
+
+  // Without a filter or effects, the sources go straight to the master volume, as before.
+  let mix: AudioNode = effects;
   if (patch.filter) {
     const filter = ctx.createBiquadFilter();
     filter.type = patch.filter.type;
     filter.frequency.value = patch.filter.frequency;
     filter.Q.value = biquadQ(patch.filter.type, patch.filter.q);
     vary(filter.frequency, 'filter.frequency', patch.filter.frequency);
-    filter.connect(master);
+    filter.connect(effects);
     mix = filter;
   }
 

@@ -1,14 +1,17 @@
 import { DEFAULTS } from './defaults';
-import { LIMITS, MAX_MODULATORS, MAX_OSCILLATORS, NAME_MAX_LENGTH, SEED_MAX, type Limit } from './limits';
+import { LIMITS, MAX_EFFECTS, MAX_MODULATORS, MAX_OSCILLATORS, NAME_MAX_LENGTH, SEED_MAX, type Limit } from './limits';
 import { isAmplitude, parseTarget, TARGET_FORMS } from './targets';
 import {
   BIT_DEPTHS,
+  EFFECT_TYPES,
   FILTER_TYPES,
   MODULATION_SOURCES,
   NOISE_TYPES,
   SAMPLE_RATES,
   WAVEFORMS,
   type BitDepth,
+  type Effect,
+  type EffectType,
   type Envelope,
   type FilterType,
   type Modulator,
@@ -121,6 +124,27 @@ export function checkSustain(value: number, path = '$.modulation[0].sustain'): I
 
 export function checkEnvDepth(value: number, path = '$.modulation[0].depth'): Issue | null {
   return checkRange(path, 'envDepth', value, 'depth');
+}
+
+/** Each effect's number fields, and the limits they use. */
+export const EFFECT_FIELDS = {
+  distortion: { amount: 'amount', mix: 'mix' },
+  delay: { time: 'delayTime', feedback: 'feedback', mix: 'mix' },
+  reverb: { decay: 'reverbDecay', mix: 'mix' },
+} as const satisfies Record<EffectType, Record<string, NumberField>>;
+
+/** Effect types this build can play. Delay and reverb follow in FR-07 part 2. */
+const BUILT_EFFECTS: readonly EffectType[] = ['distortion'];
+
+/** Checks one number field of an effect, such as a delay's `time`. */
+export function checkEffectField<T extends EffectType>(
+  type: T,
+  field: keyof (typeof EFFECT_FIELDS)[T] & string,
+  value: number,
+  path = `$.effects[0].${field}`,
+): Issue | null {
+  const limit = (EFFECT_FIELDS[type] as Record<string, NumberField>)[field]!;
+  return checkRange(path, limit, value, field);
 }
 
 /** E-FIELD-ENVELOPE: an envelope must fit in the sound. */
@@ -374,10 +398,31 @@ export function validatePatch(raw: unknown): ValidateResult {
     }
   }
 
-  // Effects are a v1 feature: refused rather than silently left out of the sound.
+  const effects: Effect[] = [];
   if (raw.effects !== undefined) {
     if (!Array.isArray(raw.effects)) add('$.effects', 'type', { field: 'effects', type: 'list' });
-    else if (raw.effects.length > 0) add('$.effects', 'unsupported', { field: 'effects' });
+    else {
+      const count = raw.effects.length;
+      if (count > MAX_EFFECTS) add('$.effects', 'too-many', { max: MAX_EFFECTS, value: count });
+      raw.effects.forEach((e: unknown, i) => {
+        const path = `$.effects[${i}]`;
+        if (!isObject(e)) {
+          add(path, 'type', { field: 'effect', type: 'object' });
+          return;
+        }
+        const type = readEnum<EffectType>(e, 'type', EFFECT_TYPES, `${path}.type`);
+        if (type === null) return;
+        // Refused rather than silently left out of the sound.
+        if (!BUILT_EFFECTS.includes(type)) {
+          add(path, 'unsupported', { field: type });
+          return;
+        }
+        const fields = Object.entries(EFFECT_FIELDS[type]) as [string, NumberField][];
+        warnUnknown(e, ['type', ...fields.map(([f]) => f)], path);
+        const values = fields.map(([f, limit]) => [f, readNumber(e, f, `${path}.${f}`, undefined, limit)] as const);
+        if (values.every(([, v]) => v !== null)) effects.push({ type, ...Object.fromEntries(values) } as Effect);
+      });
+    }
   }
 
   if (issues.length > 0 || duration === null || sampleRate === null || bitDepth === null) {
@@ -396,7 +441,7 @@ export function validatePatch(raw: unknown): ValidateResult {
       noise,
       ...(filter && { filter }),
       modulation,
-      effects: [],
+      effects,
     },
   };
 }

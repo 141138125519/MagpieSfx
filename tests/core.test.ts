@@ -153,8 +153,8 @@ describe('validatePatch', () => {
     expect(result).toMatchObject({ ok: true, warnings: [{ path: '$.filter.gain', code: 'unknown-field' }] });
   });
 
-  it('refuses effects rather than leaving them out of the sound', () => {
-    expect(issues({ ...minimal(), effects: [{}] })).toEqual(['$.effects unsupported']);
+  it('refuses effects not built yet rather than leaving them out of the sound', () => {
+    expect(issues({ ...minimal(), effects: [{ type: 'reverb' }] })).toEqual(['$.effects[0] unsupported']);
   });
 });
 
