@@ -299,3 +299,25 @@ describe('waveform', () => {
     expect(result.violations).toEqual([]);
   });
 });
+
+describe('Randomise', () => {
+  it('sits beside Play, keeps focus, and replaces the cards', async () => {
+    const button = screen.getByRole('button', { name: 'Randomise' });
+    expect(button.parentElement).toBe(screen.getByRole('button', { name: 'Play' }).parentElement);
+    expect(button.getAttribute('aria-describedby')).toBe('randomise-help');
+    button.focus();
+    type('osc-1-frequency', 'abc');
+    button.focus();
+    await click('Randomise');
+    expect(document.activeElement).toBe(button);
+    expect(document.querySelectorAll('[aria-invalid="true"]')).toHaveLength(0);
+    expect(box('osc-' + store.get().oscillatorIds[0] + '-frequency').value).toBe(String(store.get().patch.oscillators[0]!.frequency));
+    expect(screen.getByRole('status').textContent).toContain('Sound randomised.');
+  });
+
+  it('has no axe violations after a few randomised sounds', async () => {
+    for (let seed = 1; seed <= 5; seed++) act(() => store.randomise(seed * 977));
+    const result = await axe.run(document.body, { rules: { 'color-contrast': { enabled: false } } });
+    expect(result.violations).toEqual([]);
+  });
+});

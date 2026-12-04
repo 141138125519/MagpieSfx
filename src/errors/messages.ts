@@ -100,6 +100,8 @@ export const fieldsToFix = (count: number) =>
 
 export const FIX_FIELDS_FIRST = 'Fix the highlighted fields first.';
 
+export const SOUND_RANDOMISED = 'Sound randomised.';
+
 export const BROWSER_UNSUPPORTED = {
   message: 'MagpieSfx needs a current version of Chrome or Firefox on a desktop computer to make and save sounds.',
   browsers: ['Google Chrome (current version, desktop)', 'Mozilla Firefox (current version, desktop)'],
