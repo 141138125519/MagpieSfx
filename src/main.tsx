@@ -17,6 +17,7 @@ if (supported) {
   window.addEventListener('error', (event) => store.reportUnexpected(event.error ?? event.message));
   window.addEventListener('unhandledrejection', (event) => store.reportUnexpected(event.reason));
   render(<App store={store} />, root);
+  void store.refresh();
 } else {
   render(<Unsupported />, root);
 }

@@ -1,15 +1,16 @@
 // @vitest-environment happy-dom
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/preact';
 import axe from 'axe-core';
-import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { App } from '../src/ui/App';
 import { createStore, type Store } from '../src/ui/store';
 
 const player = { play: vi.fn(() => Promise.resolve()), stop: vi.fn() };
+const fakeRender = vi.fn(() => Promise.resolve({ samples: new Float32Array(22050), peak: 10 ** (-3.1 / 20), renderMs: 1 }));
 let store: Store;
 
 beforeEach(() => {
-  store = createStore(player);
+  store = createStore(player, fakeRender);
   render(<App store={store} />);
 });
 afterEach(cleanup);
@@ -260,4 +261,41 @@ it('offers all three effects and shows the right boxes on each card', async () =
   expect(box(`fx-${reverb}-decay`).value).toBe('1');
   type(`fx-${delay}-time`, '0.01');
   expect(screen.getByText('Enter a value between 0.02 and 1 s.')).toBeTruthy();
+});
+
+describe('waveform', () => {
+  const canvas = () => screen.getByRole('img');
+  const readout = () => document.getElementById('waveform-readout')!.textContent;
+
+  it('sits in Preview, above Play', () => {
+    const preview = screen.getByRole('region', { name: 'Preview' });
+    expect(preview.contains(canvas())).toBe(true);
+    expect(canvas().compareDocumentPosition(screen.getByRole('button', { name: 'Play' })) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  it('is labelled with the length and peak after each render', async () => {
+    expect(canvas().getAttribute('aria-label')).toBe('Waveform, not drawn yet');
+    await act(() => store.refresh());
+    expect(canvas().getAttribute('aria-label')).toBe('Waveform, 0.50 seconds, peak minus 3.1 decibels');
+    expect(readout()).toBe('Length 0.50 s · Peak -3.1 dB');
+  });
+
+  it('shows the waveform is out of date while a field is invalid', async () => {
+    await act(() => store.refresh());
+    type('duration', 'abc');
+    expect(canvas().getAttribute('aria-label')).toBe('Waveform out of date: fix the highlighted fields');
+    expect(screen.getByText('Waveform out of date: fix the highlighted fields')).toBeTruthy();
+    expect(readout()).toBe('Length 0.50 s · Peak -3.1 dB');
+    type('duration', '0.5');
+    expect(screen.queryByText('Waveform out of date: fix the highlighted fields')).toBeNull();
+  });
+
+  it('has no axe violations, drawn or out of date', async () => {
+    await act(() => store.refresh());
+    let result = await axe.run(document.body, { rules: { 'color-contrast': { enabled: false } } });
+    expect(result.violations).toEqual([]);
+    type('duration', 'abc');
+    result = await axe.run(document.body, { rules: { 'color-contrast': { enabled: false } } });
+    expect(result.violations).toEqual([]);
+  });
 });

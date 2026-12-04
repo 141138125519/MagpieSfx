@@ -8,6 +8,7 @@ import { ModulationPanel } from './components/ModulationPanel';
 import { NoisePanel } from './components/NoisePanel';
 import { NumberField } from './components/NumberField';
 import { OscillatorCard } from './components/OscillatorCard';
+import { Waveform } from './components/Waveform';
 import { roundDuration } from './numbers';
 import { effectField, effectFields, fixCount, modulatorField, oscillatorField, pageErrors, type Store } from './store';
 
@@ -15,7 +16,12 @@ const { duration: DUR } = LIMITS;
 
 export function App({ store }: { store: Store }) {
   const [state, setState] = useState(store.get);
-  useEffect(() => store.subscribe(() => setState(store.get())), [store]);
+  useEffect(() => {
+    const unsubscribe = store.subscribe(() => setState(store.get()));
+    // Catches anything that changed before this ran, such as a quick first render.
+    setState(store.get());
+    return unsubscribe;
+  }, [store]);
 
   const { patch, oscillatorIds, modulatorIds, effectIds, revision, fieldErrors, busy, playing } = state;
   const { sampleRate, bitDepth } = patch.export;
@@ -191,6 +197,7 @@ export function App({ store }: { store: Store }) {
 
         <section class="panel" aria-labelledby="preview-heading">
           <h2 id="preview-heading">Preview</h2>
+          <Waveform display={state.display} stale={blocked} />
           <button
             id="play"
             type="button"

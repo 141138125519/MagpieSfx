@@ -309,13 +309,13 @@ describe('LFOs in the store', () => {
     expect(store.get().announcement.text).toBe('A sound can have at most 8 modulators.');
   });
 
-  it('changes an LFO and plays it with Auto-play', () => {
-    const store = createStore(player);
+  it('changes an LFO and plays it with Auto-play', async () => {
+    const store = createStore(player, () => Promise.resolve({ samples: new Float32Array(10), peak: 0.5, renderMs: 0 }));
     const id = store.addLfo()!;
     store.setAutoPlay(true);
     store.setLfo(id, { target: 'master.gain', rate: 4 });
     expect(store.get().patch.modulation[0]).toMatchObject({ target: 'master.gain', rate: 4 });
-    vi.advanceTimersByTime(150);
+    await vi.advanceTimersByTimeAsync(150);
     expect(player.play).toHaveBeenCalledOnce();
   });
 

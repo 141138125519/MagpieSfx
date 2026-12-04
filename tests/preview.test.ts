@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Patch } from '../src/core/types';
 import { AudioBlockedError, AudioInitError, LivePlayer } from '../src/engine/live';
+import type { RenderResult } from '../src/engine/offline';
 import { loadDefaultPreset } from '../src/presets';
 import { createStore } from '../src/ui/store';
 
@@ -213,7 +214,8 @@ describe('preview actions', () => {
       }),
       stop: vi.fn(),
     };
-    return { player, store: createStore(player), end: () => end() };
+    const render = vi.fn<(patch: Patch) => Promise<RenderResult>>(() => Promise.resolve({ samples: new Float32Array(10), peak: 0.5, renderMs: 0 }));
+    return { player, render, store: createStore(player, render), end: () => end() };
   };
   const codes = (store: ReturnType<typeof createStore>) => store.get().banners.map((b) => b.code);
 
@@ -267,15 +269,17 @@ describe('preview actions', () => {
       expect(player.play).not.toHaveBeenCalled();
     });
 
-    it('plays once, 150 ms after the last change', () => {
-      const { player, store } = setup();
+    it('plays once, after the render 150 ms after the last change', async () => {
+      const { player, render, store } = setup();
       store.setAutoPlay(true);
       store.setOscillator(1, { frequency: 500 });
-      vi.advanceTimersByTime(100);
+      await vi.advanceTimersByTimeAsync(100);
       store.setDuration(1);
-      vi.advanceTimersByTime(149);
+      await vi.advanceTimersByTimeAsync(149);
+      expect(render).not.toHaveBeenCalled();
       expect(player.play).not.toHaveBeenCalled();
-      vi.advanceTimersByTime(1);
+      await vi.advanceTimersByTimeAsync(1);
+      expect(render).toHaveBeenCalledTimes(1);
       expect(player.play).toHaveBeenCalledTimes(1);
       expect(player.play.mock.calls[0]![0]).toMatchObject({ duration: 1, oscillators: [{ frequency: 500 }] });
     });
@@ -292,11 +296,11 @@ describe('preview actions', () => {
       ['an oscillator is added', (s: ReturnType<typeof createStore>) => s.addOscillator()],
       ['noise is changed', (s: ReturnType<typeof createStore>) => s.setNoise({ gain: 0.3 })],
     ['the filter is turned on', (s: ReturnType<typeof createStore>) => s.setFilterEnabled(true)],
-    ])('plays when %s', (_name, act) => {
+    ])('plays when %s', async (_name, act) => {
       const { player, store } = setup();
       store.setAutoPlay(true);
       act(store);
-      vi.advanceTimersByTime(150);
+      await vi.advanceTimersByTimeAsync(150);
       expect(player.play).toHaveBeenCalledTimes(1);
     });
 
