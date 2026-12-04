@@ -51,6 +51,12 @@ class FakeContext {
     this.noises.push(node);
     return node;
   };
+  filters: (FakeNode & { type?: string; Q: { value?: number } })[] = [];
+  createBiquadFilter = () => {
+    const node = Object.assign(new FakeNode(), { Q: {} });
+    this.filters.push(node);
+    return node;
+  };
   createOscillator = () => {
     const node = new FakeNode();
     this.oscillators.push(node);
@@ -129,6 +135,35 @@ describe('LivePlayer', () => {
     expect(sources).toHaveLength(5);
     expect(new Set(sources.map((s) => String([s.start.mock.calls, s.stop.mock.calls]))).size).toBe(1);
     expect(context().gains.slice(2).map((g) => g.gain.value)).toEqual([0.8, 0.8, 0.8, 0.8, 0.5]);
+  });
+
+  it('sends every source through the filter, when there is one', async () => {
+    const withFilter: Patch = { ...patch, noise: { type: 'white', gain: 0.5 }, filter: { type: 'notch', frequency: 900, q: 3 } };
+    await new LivePlayer().play(withFilter, ended);
+    const [filter] = context().filters;
+    expect(filter).toMatchObject({ type: 'notch', frequency: { value: 900 }, Q: { value: 3 } });
+    const fade = context().gains[1]!;
+    expect(filter!.connect).toHaveBeenCalledWith(fade);
+    // Each source's volume node feeds the filter, not the fade.
+    const volumes = context().gains.slice(2);
+    expect(volumes).toHaveLength(2);
+    for (const volume of volumes) expect(volume.connect).toHaveBeenCalledWith(filter);
+  });
+
+  it.each([
+    ['lowpass', 0.707, -3.01],
+    ['highpass', 10, 20],
+    ['lowpass', 1, 0],
+    ['bandpass', 4, 4],
+    ['notch', 0.5, 0.5],
+  ] as const)('gives a %s filter at Q %d the Web Audio Q %d', async (type, q, expected) => {
+    await new LivePlayer().play({ ...patch, filter: { type, frequency: 1000, q } }, ended);
+    expect(context().filters[0]!.Q.value).toBeCloseTo(expected, 2);
+  });
+
+  it('has no filter node without a filter', async () => {
+    await new LivePlayer().play(patch, ended);
+    expect(context().filters).toHaveLength(0);
   });
 
   it('resumes a suspended context', async () => {
@@ -256,6 +291,7 @@ describe('preview actions', () => {
     it.each([
       ['an oscillator is added', (s: ReturnType<typeof createStore>) => s.addOscillator()],
       ['noise is changed', (s: ReturnType<typeof createStore>) => s.setNoise({ gain: 0.3 })],
+    ['the filter is turned on', (s: ReturnType<typeof createStore>) => s.setFilterEnabled(true)],
     ])('plays when %s', (_name, act) => {
       const { player, store } = setup();
       store.setAutoPlay(true);

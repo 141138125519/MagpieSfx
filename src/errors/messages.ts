@@ -63,7 +63,7 @@ export function banner<C extends BannerCode>(
 
 export function fieldMessage({ code, params }: Issue): string {
   if (code === 'nyquist') {
-    return `At ${params.sampleRate} Hz, frequency must be below ${params.limit} Hz. Lower this value or choose a higher sample rate.`;
+    return `At ${params.sampleRate} Hz, ${params.field} must be below ${params.limit} Hz. Lower this value or choose a higher sample rate.`;
   }
   return `Enter a value between ${params.min} and ${params.max}${params.unit ? ` ${params.unit}` : ''}.`;
 }
@@ -71,6 +71,8 @@ export function fieldMessage({ code, params }: Issue): string {
 export const oscillatorAdded = (number: number) => `Oscillator ${number} added.`;
 export const oscillatorRemoved = (number: number, left: number) => `Oscillator ${number} removed. ${left} left.`;
 export const oscillatorLimit = (max: number) => `A sound can have at most ${max} oscillators.`;
+
+export const filterSwitched = (on: boolean) => (on ? 'Filter on.' : 'Filter off.');
 
 export const FIX_FIELDS_FIRST = 'Fix the highlighted fields first.';
 

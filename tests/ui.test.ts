@@ -1,17 +1,19 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { LIMITS } from '../src/core/limits';
-import { checkDuration, checkFrequency, type Issue } from '../src/core/validate';
+import { checkDuration, checkFrequency, checkQ, type Issue } from '../src/core/validate';
 import { banner, fieldMessage } from '../src/errors/messages';
 import * as offline from '../src/engine/offline';
 import * as download from '../src/export/download';
-import { fromLog, parseNumber, roundFrequency, toLog } from '../src/ui/numbers';
+import { fromLog, parseNumber, roundFrequency, roundQ, toLog } from '../src/ui/numbers';
 import { createStore } from '../src/ui/store';
 
 describe('messages', () => {
   it('matches the spec wording', () => {
     expect(fieldMessage(checkFrequency(NaN, 44100) as Issue)).toBe('Enter a value between 20 and 20000 Hz.');
     expect(fieldMessage(checkDuration(6) as Issue)).toBe('Enter a value between 0.01 and 5 s.');
-    expect(fieldMessage(checkFrequency(4000, 8000) as Issue)).toContain('must be below 4000 Hz');
+    expect(fieldMessage(checkFrequency(4000, 8000) as Issue)).toContain('frequency must be below 4000 Hz');
+    expect(fieldMessage(checkFrequency(4000, 8000, '$.filter.frequency', 'cutoff') as Issue)).toMatch(/^At 8000 Hz, cutoff must be below 4000 Hz/);
+    expect(fieldMessage(checkQ(30) as Issue)).toBe('Enter a value between 0.1 and 20.');
     expect(fieldMessage({ path: '', code: 'range', params: { min: 0, max: 1, unit: '' } })).toBe(
       'Enter a value between 0 and 1.',
     );
@@ -47,6 +49,18 @@ describe('numbers', () => {
       previous = hz;
     }
   });
+});
+
+it('every resonance slider step changes Q and stays in range', () => {
+  const { min, max } = LIMITS.q;
+  let previous = 0;
+  for (let i = 0; i <= 200; i++) {
+    const q = roundQ(fromLog(i / 200, min, max));
+    expect(q).toBeGreaterThan(previous);
+    expect(checkQ(q)).toBeNull();
+    expect(Math.round(toLog(q, min, max) * 200)).toBe(i);
+    previous = q;
+  }
 });
 
 describe('export action', () => {
@@ -178,5 +192,49 @@ describe('oscillators and noise', () => {
     store.setNoise({ type: 'brown' });
     store.setNoise({ gain: 0.5 });
     expect(store.get().patch.noise).toEqual({ type: 'brown', gain: 0.5 });
+  });
+});
+
+describe('filter', () => {
+  it('starts as low-pass at 2000 Hz the first time', () => {
+    const store = createStore();
+    expect(store.get().patch.filter).toBeUndefined();
+    store.setFilterEnabled(true);
+    expect(store.get().patch.filter).toEqual({ type: 'lowpass', frequency: 2000, q: 0.707 });
+    expect(store.get().announcement.text).toBe('Filter on.');
+  });
+
+  it('restores the last settings and leaves no filter in the patch while off', () => {
+    const store = createStore();
+    store.setFilterEnabled(true);
+    store.setFilter({ type: 'highpass', frequency: 300 });
+    store.setFilterEnabled(false);
+    expect(store.get().patch).not.toHaveProperty('filter');
+    expect(store.get().announcement.text).toBe('Filter off.');
+    store.setFilter({ q: 9 });
+    expect(store.get().patch).not.toHaveProperty('filter');
+    store.setFilterEnabled(true);
+    expect(store.get().patch.filter).toEqual({ type: 'highpass', frequency: 300, q: 0.707 });
+  });
+
+  it('clears errors on hidden fields, so they cannot block Play', () => {
+    const store = createStore();
+    store.setFilterEnabled(true);
+    store.setFieldError('filter-q', 'bad');
+    expect(store.togglePlay()).toBe('filter-q');
+    store.setFilterEnabled(false);
+    expect(store.get().fieldErrors).toEqual({});
+    store.setFieldError('filter-frequency', 'late');
+    expect(store.get().fieldErrors).toEqual({});
+  });
+
+  it('Load Default turns it off and forgets the settings', () => {
+    const store = createStore();
+    store.setFilterEnabled(true);
+    store.setFilter({ frequency: 300 });
+    store.loadDefault();
+    expect(store.get().patch).not.toHaveProperty('filter');
+    store.setFilterEnabled(true);
+    expect(store.get().patch.filter?.frequency).toBe(2000);
   });
 });

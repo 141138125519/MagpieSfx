@@ -2,10 +2,12 @@ import { DEFAULTS } from './defaults';
 import { LIMITS, MAX_OSCILLATORS, NAME_MAX_LENGTH, SEED_MAX, type Limit } from './limits';
 import {
   BIT_DEPTHS,
+  FILTER_TYPES,
   NOISE_TYPES,
   SAMPLE_RATES,
   WAVEFORMS,
   type BitDepth,
+  type FilterType,
   type NoiseType,
   type Oscillator,
   type Patch,
@@ -65,10 +67,11 @@ function hasControlCharacters(text: string): boolean {
   });
 }
 
-function checkRange(path: string, field: NumberField, value: number): Issue | null {
+/** `name` is the field's name in messages, if it differs from its limits. */
+function checkRange(path: string, field: NumberField, value: number, name: string = field): Issue | null {
   const { min, max, unit }: Limit = LIMITS[field];
   if (Number.isFinite(value) && value >= min && value <= max) return null;
-  return { path, code: 'range', params: { field, min, max, unit, value } };
+  return { path, code: 'range', params: { field: name, min, max, unit, value } };
 }
 
 export function checkDuration(value: number, path = '$.duration'): Issue | null {
@@ -77,6 +80,10 @@ export function checkDuration(value: number, path = '$.duration'): Issue | null 
 
 export function checkDetune(value: number, path = '$.oscillators[0].detune'): Issue | null {
   return checkRange(path, 'detune', value);
+}
+
+export function checkQ(value: number, path = '$.filter.q'): Issue | null {
+  return checkRange(path, 'q', value);
 }
 
 export function checkGain(value: number, path = '$.oscillators[0].gain'): Issue | null {
@@ -88,14 +95,15 @@ export function checkFrequency(
   value: number,
   sampleRate: number | null,
   path = '$.oscillators[0].frequency',
+  name: 'frequency' | 'cutoff' = 'frequency',
 ): Issue | null {
-  const issue = checkRange(path, 'frequency', value);
+  const issue = checkRange(path, 'frequency', value, name);
   if (issue) return issue;
   if (sampleRate !== null && value >= sampleRate / 2) {
     return {
       path,
       code: 'nyquist',
-      params: { field: 'frequency', sampleRate, limit: sampleRate / 2, value },
+      params: { field: name, sampleRate, limit: sampleRate / 2, value },
     };
   }
   return null;
@@ -223,8 +231,23 @@ export function validatePatch(raw: unknown): ValidateResult {
     }
   }
 
+  let filter: Patch['filter'];
+  if (raw.filter !== undefined) {
+    if (!isObject(raw.filter)) add('$.filter', 'type', { field: 'filter', type: 'object' });
+    else {
+      warnUnknown(raw.filter, ['type', 'frequency', 'q'], '$.filter');
+      const type = readEnum<FilterType>(raw.filter, 'type', FILTER_TYPES, '$.filter.type');
+      const frequency = readNumber(raw.filter, 'frequency', '$.filter.frequency');
+      if (frequency !== null) {
+        const issue = checkFrequency(frequency, sampleRate, '$.filter.frequency', 'cutoff');
+        if (issue) issues.push(issue);
+      }
+      const q = readNumber(raw.filter, 'q', '$.filter.q', DEFAULTS.filterQ);
+      if (type !== null && frequency !== null && q !== null) filter = { type, frequency, q };
+    }
+  }
+
   // v1 features: refused rather than silently left out of the sound.
-  if (raw.filter !== undefined) add('$.filter', 'unsupported', { field: 'filter' });
   for (const field of ['modulation', 'effects'] as const) {
     const value = raw[field];
     if (value === undefined) continue;
@@ -246,6 +269,7 @@ export function validatePatch(raw: unknown): ValidateResult {
       export: { sampleRate, bitDepth },
       oscillators,
       noise,
+      ...(filter && { filter }),
       modulation: [],
       effects: [],
     },

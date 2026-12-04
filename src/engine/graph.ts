@@ -1,9 +1,18 @@
-import type { Patch } from '../core/types';
+import type { FilterType, Patch } from '../core/types';
 import { frameCount } from './frames';
 import { generateNoise } from './noise';
 
 /** Length of the fade at each end, in seconds (D-07). */
 export const FADE_SECONDS = 0.002;
+
+/**
+ * Patches store Q as a plain number for every filter type, so 0.707 is
+ * always the smooth setting. Web Audio reads Q in decibels for low-pass and
+ * high-pass only, so those need converting.
+ */
+export function biquadQ(type: FilterType, q: number): number {
+  return type === 'lowpass' || type === 'highpass' ? 20 * Math.log10(q) : q;
+}
 
 /**
  * Makes the patch's noise, or null if it has none. It always uses the export
@@ -41,10 +50,21 @@ export function buildGraph(
   fade.gain.linearRampToValueAtTime(0, endTime);
   fade.connect(destination);
 
+  // Without a filter, the sources go straight to the fade, as before.
+  let mix: AudioNode = fade;
+  if (patch.filter) {
+    const filter = ctx.createBiquadFilter();
+    filter.type = patch.filter.type;
+    filter.frequency.value = patch.filter.frequency;
+    filter.Q.value = biquadQ(patch.filter.type, patch.filter.q);
+    filter.connect(fade);
+    mix = filter;
+  }
+
   function addSource<T extends AudioScheduledSourceNode>(source: T, volume: number): T {
     const gain = ctx.createGain();
     gain.gain.value = volume;
-    source.connect(gain).connect(fade);
+    source.connect(gain).connect(mix);
     source.start(startTime);
     source.stop(endTime);
     return source;

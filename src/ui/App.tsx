@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
 import { LIMITS, MAX_OSCILLATORS } from '../core/limits';
 import { checkDuration } from '../core/validate';
 import { MessageArea } from './components/MessageArea';
+import { FilterPanel } from './components/FilterPanel';
 import { NoisePanel } from './components/NoisePanel';
 import { NumberField } from './components/NumberField';
 import { OscillatorCard } from './components/OscillatorCard';
@@ -100,6 +101,16 @@ export function App({ store }: { store: Store }) {
           error={fieldErrors['noise-gain']}
           onChange={store.setNoise}
           onError={(message) => store.setFieldError('noise-gain', message)}
+        />
+
+        <FilterPanel
+          key={`filter-${revision}`}
+          filter={patch.filter}
+          sampleRate={sampleRate}
+          errors={fieldErrors}
+          onEnabled={store.setFilterEnabled}
+          onChange={store.setFilter}
+          onError={store.setFieldError}
         />
 
         <section class="panel" aria-labelledby="length-heading">

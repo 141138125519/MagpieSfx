@@ -64,8 +64,31 @@ it('checks noise volume and moves focus to it on Play', async () => {
   expect(store.get().patch.noise.gain).toBe(0.5);
 });
 
+it('shows filter controls only while it is on, and keeps focus on the box', async () => {
+  const on = screen.getByRole('checkbox', { name: 'Use filter' });
+  expect(document.getElementById('filter-frequency')).toBeNull();
+  on.focus();
+  await act(() => void fireEvent.click(on));
+  expect(box('filter-frequency').value).toBe('2000');
+  expect(document.activeElement).toBe(on);
+  type('filter-frequency', '500');
+  await act(() => void fireEvent.click(on));
+  expect(document.getElementById('filter-frequency')).toBeNull();
+  await act(() => void fireEvent.click(on));
+  expect(box('filter-frequency').value).toBe('500');
+});
+
+it('focuses an invalid cutoff on Play', async () => {
+  await act(() => void fireEvent.click(screen.getByRole('checkbox', { name: 'Use filter' })));
+  type('filter-frequency', '5');
+  await click('Play');
+  expect(document.activeElement?.id).toBe('filter-frequency');
+});
+
 it.each([0, 3])('has no axe violations with %d added oscillators and an error', async (added) => {
   for (let i = 0; i < added; i++) await click('Add oscillator');
+  if (added) await act(() => void fireEvent.click(screen.getByRole('checkbox', { name: 'Use filter' })));
+  if (added) type('filter-q', '50');
   type('noise-gain', '2');
   // Needs a real page layout, which happy-dom does not have.
   const result = await axe.run(document.body, { rules: { 'color-contrast': { enabled: false } } });

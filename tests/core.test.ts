@@ -117,10 +117,47 @@ describe('validatePatch', () => {
     expect(noise(0.5, 'blue')).toEqual(['$.noise.type enum']);
   });
 
+  it('accepts a filter, fills in Q and keeps it in the patch', () => {
+    const result = validatePatch({ ...minimal(), filter: { type: 'notch', frequency: 1000 } });
+    expect(result.ok && result.patch.filter).toEqual({ type: 'notch', frequency: 1000, q: 0.707 });
+    const none = validatePatch(minimal());
+    expect(none.ok && none.patch).not.toHaveProperty('filter');
+  });
+
+  it.each([
+    [{ type: 'lowpass', frequency: 20, q: 0.1 }, []],
+    [{ type: 'highpass', frequency: 20000, q: 20 }, []],
+    [{ type: 'bandpass', frequency: 19.9, q: 1 }, ['$.filter.frequency range']],
+    [{ type: 'lowpass', frequency: 1000, q: 0.09 }, ['$.filter.q range']],
+    [{ type: 'lowpass', frequency: 1000, q: 20.1 }, ['$.filter.q range']],
+    [{ type: 'allpass', frequency: 1000 }, ['$.filter.type enum']],
+    [{ frequency: 1000 }, ['$.filter.type required']],
+    [{ type: 'lowpass' }, ['$.filter.frequency required']],
+    [[], ['$.filter type']],
+  ])('checks filter %j', (filter, expected) => {
+    expect(issues({ ...minimal(), filter })).toEqual(expected);
+  });
+
+  it('checks the cutoff against half the sample rate, calling it the cutoff', () => {
+    const at8k = (frequency: number) =>
+      validatePatch({ ...minimal(), export: { sampleRate: 8000, bitDepth: 16 }, filter: { type: 'lowpass', frequency } });
+    expect(at8k(3999).ok).toBe(true);
+    const result = at8k(4000);
+    expect(!result.ok && result.issues).toEqual([
+      { path: '$.filter.frequency', code: 'nyquist', params: { field: 'cutoff', sampleRate: 8000, limit: 4000, value: 4000 } },
+    ]);
+  });
+
+  it('warns about unknown filter fields', () => {
+    const result = validatePatch({ ...minimal(), filter: { type: 'lowpass', frequency: 500, gain: 2 } });
+    expect(result).toMatchObject({ ok: true, warnings: [{ path: '$.filter.gain', code: 'unknown-field' }] });
+  });
+
   it('refuses v1 features rather than leaving them out of the sound', () => {
-    expect(
-      issues({ ...minimal(), filter: {}, modulation: [{}], effects: [{}] }),
-    ).toEqual(['$.filter unsupported', '$.modulation unsupported', '$.effects unsupported']);
+    expect(issues({ ...minimal(), modulation: [{}], effects: [{}] })).toEqual([
+      '$.modulation unsupported',
+      '$.effects unsupported',
+    ]);
   });
 });
 
