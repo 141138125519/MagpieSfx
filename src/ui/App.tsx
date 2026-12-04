@@ -8,7 +8,7 @@ import { NoisePanel } from './components/NoisePanel';
 import { NumberField } from './components/NumberField';
 import { OscillatorCard } from './components/OscillatorCard';
 import { roundDuration } from './numbers';
-import { modulatorField, oscillatorField, pageErrors, type Store } from './store';
+import { fixCount, modulatorField, oscillatorField, pageErrors, type Store } from './store';
 
 const { duration: DUR } = LIMITS;
 
@@ -67,7 +67,12 @@ export function App({ store }: { store: Store }) {
       </header>
 
       <main>
-        <MessageArea banners={state.banners} announcement={state.announcement} onDismiss={store.dismiss} />
+        <MessageArea
+          banners={state.banners}
+          announcement={state.announcement}
+          fixCount={fixCount(state)}
+          onDismiss={store.dismiss}
+        />
 
         <section class="panel" aria-labelledby="oscillators-heading">
           <h2 id="oscillators-heading">Oscillators</h2>

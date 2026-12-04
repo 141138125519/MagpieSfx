@@ -88,6 +88,9 @@ export const envelopeNoTarget = 'Every setting already has an envelope. Remove o
 
 export const filterSwitched = (on: boolean) => (on ? 'Filter on.' : 'Filter off.');
 
+export const fieldsToFix = (count: number) =>
+  `${count} ${count === 1 ? 'field needs' : 'fields need'} fixing before you can play or export.`;
+
 export const FIX_FIELDS_FIRST = 'Fix the highlighted fields first.';
 
 export const BROWSER_UNSUPPORTED = {

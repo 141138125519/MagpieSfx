@@ -14,7 +14,7 @@ import { checkEnvelopeTiming, checkLfoRate, validatePatch, type Issue } from '..
 import { fieldMessage } from '../src/errors/messages';
 import { buildGraph } from '../src/engine/graph';
 import { fromLog, roundRate, toLog } from '../src/ui/numbers';
-import { createStore, modulatorField, pageErrors } from '../src/ui/store';
+import { createStore, fixCount, modulatorField, pageErrors } from '../src/ui/store';
 import { loadDefaultPreset } from '../src/presets';
 
 const lfo = (target: string, rate = 6, depth = 0.5): Lfo => ({ source: 'lfo', target, waveform: 'sine', rate, depth });
@@ -592,5 +592,30 @@ describe('envelopes in the store', () => {
     expect(player.play).not.toHaveBeenCalled();
     store.setDuration(0.4);
     expect(pageErrors(store.get())).toEqual({});
+  });
+});
+
+describe('fields to fix (spec section 9.2)', () => {
+  it('counts every field while a shorter sound has flagged an envelope, and says so once', () => {
+    const store = createStore({ play: vi.fn(() => Promise.resolve()), stop: vi.fn() });
+    const [a, b] = [store.addEnvelope()!, store.addEnvelope()!];
+    store.setFieldError('noise-gain', 'Enter a value between 0 and 1.');
+    // A field error alone is next to the field being edited, so no count.
+    expect(fixCount(store.get())).toBeNull();
+    store.setDuration(0.21);
+    expect(fixCount(store.get())).toBeNull();
+    store.setDuration(0.1);
+    expect(fixCount(store.get())).toBe(3);
+    expect(store.get().announcement.text).toBe('3 fields need fixing before you can play or export.');
+    store.setEnvelope(a, { decay: 0, release: 0.05 });
+    store.setEnvelope(b, { decay: 0, release: 0.05 });
+    expect(fixCount(store.get())).toBeNull();
+    store.setFieldError('noise-gain', null);
+    store.setDuration(0.05);
+    expect(store.get().announcement.text).toBe('2 fields need fixing before you can play or export.');
+    const { id } = store.get().announcement;
+    store.setDuration(0.04);
+    // Nothing new, so nothing more is said.
+    expect(store.get().announcement.id).toBe(id);
   });
 });
