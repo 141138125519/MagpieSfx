@@ -22,6 +22,11 @@ export function roundGain(gain: number): number {
   return Math.round(gain * 100) / 100;
 }
 
+/** Three significant figures, so one slider step always changes the value. */
+export function roundQ(q: number): number {
+  return Number(q.toPrecision(3));
+}
+
 export function roundDuration(seconds: number): number {
   return Math.round(seconds * 100) / 100;
 }

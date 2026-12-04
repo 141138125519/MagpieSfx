@@ -9,6 +9,7 @@ export const LIMITS = {
   frequency: { min: 20, max: 20000, unit: 'Hz' },
   detune: { min: -1200, max: 1200, unit: 'cents' },
   gain: { min: 0, max: 1, unit: '' },
+  q: { min: 0.1, max: 20, unit: '' },
 } as const satisfies Record<string, Limit>;
 
 export const NAME_MAX_LENGTH = 60;

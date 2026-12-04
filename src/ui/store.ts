@@ -3,7 +3,7 @@ import { MAX_OSCILLATORS } from '../core/limits';
 import { defaultWavName, normaliseWavName } from '../core/slug';
 import type { Oscillator, Patch } from '../core/types';
 import type { AppError } from '../errors/appError';
-import { banner, FIX_FIELDS_FIRST, oscillatorAdded, oscillatorLimit, oscillatorRemoved } from '../errors/messages';
+import { banner, filterSwitched, FIX_FIELDS_FIRST, oscillatorAdded, oscillatorLimit, oscillatorRemoved } from '../errors/messages';
 import { AudioBlockedError, AudioInitError, LivePlayer } from '../engine/live';
 import { renderOffline, type RenderResult } from '../engine/offline';
 import { downloadBlob } from '../export/download';
@@ -27,6 +27,8 @@ export interface State {
   busy: boolean;
   playing: boolean;
   autoPlay: boolean;
+  /** The filter settings to restore when it is turned back on. Not saved. */
+  lastFilter: NonNullable<Patch['filter']>;
   /** Text for the screen reader live regions. */
   announcement: { id: number; text: string; urgent: boolean };
 }
@@ -47,6 +49,7 @@ function fieldOrder(state: State): FieldName[] {
       oscillatorField(id, 'gain'),
     ]),
     'noise-gain',
+    ...(state.patch.filter ? ['filter-frequency', 'filter-q'] : []),
     'duration',
   ];
 }
@@ -63,6 +66,7 @@ export function createStore(player: Pick<LivePlayer, 'play' | 'stop'> = new Live
   let state: State = {
     patch,
     oscillatorIds: newIds(patch),
+    lastFilter: { ...DEFAULTS.addedFilter },
     revision: 0,
     fileName: defaultWavName(patch.name),
     fieldErrors: {},
@@ -119,6 +123,22 @@ export function createStore(player: Pick<LivePlayer, 'play' | 'stop'> = new Live
     changePatch({ oscillators: state.patch.oscillators.map((o, i) => (i === index ? { ...o, ...change } : o)) });
   }
 
+  function setFilterEnabled(on: boolean) {
+    const { filter, ...rest } = state.patch;
+    if (on === (filter !== undefined)) return;
+    if (on) replacePatch({ ...rest, filter: { ...state.lastFilter } });
+    else {
+      // Errors on hidden fields would block Play and Export with nothing to fix.
+      const fieldErrors = Object.fromEntries(Object.entries(state.fieldErrors).filter(([f]) => !f.startsWith('filter-')));
+      replacePatch(rest, { lastFilter: filter!, fieldErrors });
+    }
+    announce(filterSwitched(on), false);
+  }
+
+  function setFilter(change: Partial<NonNullable<Patch['filter']>>) {
+    if (state.patch.filter) changePatch({ filter: { ...state.patch.filter, ...change } });
+  }
+
   function setNoise(change: Partial<Patch['noise']>) {
     changePatch({ noise: { ...state.patch.noise, ...change } });
   }
@@ -155,7 +175,10 @@ export function createStore(player: Pick<LivePlayer, 'play' | 'stop'> = new Live
 
   /** `also` is for state that has to change at the same moment as the patch. */
   function changePatch(change: Partial<Patch>, also: Partial<State> = {}) {
-    const patch = { ...state.patch, ...change };
+    replacePatch({ ...state.patch, ...change }, also);
+  }
+
+  function replacePatch(patch: Patch, also: Partial<State> = {}) {
     // Leaving a field also sends its value, so check that something really changed.
     const changed = JSON.stringify(patch) !== JSON.stringify(state.patch);
     set({ ...also, patch });
@@ -224,6 +247,7 @@ export function createStore(player: Pick<LivePlayer, 'play' | 'stop'> = new Live
     set({
       patch: next,
       oscillatorIds: newIds(next),
+      lastFilter: { ...DEFAULTS.addedFilter },
       revision: state.revision + 1,
       fileName: defaultWavName(next.name),
       fieldErrors: {},
@@ -295,6 +319,8 @@ export function createStore(player: Pick<LivePlayer, 'play' | 'stop'> = new Live
     addOscillator,
     removeOscillator,
     setNoise,
+    setFilterEnabled,
+    setFilter,
     setDuration: (duration: number) => changePatch({ duration }),
     setFileName: (fileName: string) => set({ fileName }),
     commitFileName: () => set({ fileName: normaliseWavName(state.fileName, state.patch.name) }),
