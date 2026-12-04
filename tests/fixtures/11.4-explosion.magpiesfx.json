@@ -1,0 +1,25 @@
+{
+  "schemaVersion": 1,
+  "name": "Explosion",
+  "appVersion": "0.1.0",
+  "seed": 4242,
+  "duration": 1.5,
+  "export": { "sampleRate": 44100, "bitDepth": 16 },
+  "oscillators": [
+    { "waveform": "sine", "frequency": 55, "detune": 0, "gain": 0.3 }
+  ],
+  "noise": { "type": "brown", "gain": 0.6 },
+  "filter": { "type": "lowpass", "frequency": 1200, "q": 0.7 },
+  "modulation": [
+    { "source": "envelope", "target": "oscillators.0.frequency",
+      "attack": 0.001, "decay": 0.5, "sustain": 0, "release": 0.1, "depth": 2 },
+    { "source": "envelope", "target": "filter.frequency",
+      "attack": 0.002, "decay": 0.7, "sustain": 0.05, "release": 0.3, "depth": 5 },
+    { "source": "envelope", "target": "master.gain",
+      "attack": 0.002, "decay": 0.4, "sustain": 0.35, "release": 0.7 }
+  ],
+  "effects": [
+    { "type": "distortion", "amount": 0.5, "mix": 0.6 },
+    { "type": "reverb", "decay": 1.2, "mix": 0.3 }
+  ]
+}

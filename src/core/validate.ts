@@ -214,7 +214,8 @@ export function validatePatch(raw: unknown): ValidateResult {
     const value = obj[field] === undefined ? fallback : obj[field];
     if (value === undefined) add(path, 'required', { field });
     else if (isOneOf(list, value)) return value;
-    else add(path, 'enum', { field, allowed: list.join(', '), value: String(value) });
+    // Numbers stay numbers, so messages can quote only text (spec section 9.5).
+    else add(path, 'enum', { field, allowed: list.join(', '), value: typeof value === 'number' ? value : String(value) });
     return null;
   };
 

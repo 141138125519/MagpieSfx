@@ -1,0 +1,8 @@
+{
+  "schemaVersion": 1,
+  "duration": 1,
+  "export": { "sampleRate": 44100, "bitDepth": 16 },
+  "oscillators": [
+    { "waveform": "sine", "frequency": 440 }
+  ]
+}

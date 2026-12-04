@@ -1,0 +1,28 @@
+{
+  "schemaVersion": 1,
+  "name": "Laser zap",
+  "appVersion": "0.1.0",
+  "seed": 7,
+  "duration": 0.4,
+  "export": { "sampleRate": 44100, "bitDepth": 16 },
+  "oscillators": [
+    { "waveform": "sawtooth", "frequency": 220, "detune": 0, "gain": 0.5 },
+    { "waveform": "square", "frequency": 110, "detune": 7, "gain": 0.25 }
+  ],
+  "noise": { "type": "white", "gain": 0 },
+  "filter": { "type": "lowpass", "frequency": 6000, "q": 4 },
+  "modulation": [
+    { "source": "envelope", "target": "oscillators.0.frequency",
+      "attack": 0.001, "decay": 0.3, "sustain": 0, "release": 0.05, "depth": 6 },
+    { "source": "envelope", "target": "oscillators.1.frequency",
+      "attack": 0.001, "decay": 0.3, "sustain": 0, "release": 0.05, "depth": 6 },
+    { "source": "envelope", "target": "master.gain",
+      "attack": 0.005, "decay": 0.1, "sustain": 0.6, "release": 0.15 },
+    { "source": "lfo", "target": "filter.frequency",
+      "waveform": "sine", "rate": 12, "depth": 0.3 }
+  ],
+  "effects": [
+    { "type": "distortion", "amount": 0.3, "mix": 0.4 },
+    { "type": "delay", "time": 0.08, "feedback": 0.35, "mix": 0.25 }
+  ]
+}

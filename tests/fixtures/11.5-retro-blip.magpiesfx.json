@@ -1,0 +1,20 @@
+{
+  "schemaVersion": 1,
+  "name": "Retro blip",
+  "appVersion": "0.1.0",
+  "seed": 99,
+  "duration": 0.25,
+  "export": { "sampleRate": 22050, "bitDepth": 8 },
+  "oscillators": [
+    { "waveform": "square", "frequency": 660, "detune": 0, "gain": 0.5 }
+  ],
+  "noise": { "type": "white", "gain": 0.05 },
+  "filter": { "type": "highpass", "frequency": 300, "q": 0.707 },
+  "modulation": [
+    { "source": "lfo", "target": "oscillators.0.frequency",
+      "waveform": "sine", "rate": 30, "depth": 0.05 },
+    { "source": "envelope", "target": "master.gain",
+      "attack": 0.001, "decay": 0.08, "sustain": 0.4, "release": 0.1 }
+  ],
+  "effects": []
+}

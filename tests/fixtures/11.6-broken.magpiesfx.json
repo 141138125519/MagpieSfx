@@ -1,0 +1,17 @@
+{
+  "schemaVersion": 1,
+  "name": "Broken",
+  "duration": 7,
+  "export": { "sampleRate": 44000, "bitDepth": 12 },
+  "oscillators": [
+    { "waveform": "saw", "frequency": 5, "gain": 2 }
+  ],
+  "modulation": [
+    { "source": "envelope", "target": "filter.frequency",
+      "attack": 2, "decay": 2, "sustain": 0.5, "release": 2 },
+    { "source": "lfo", "target": "oscillators.3.frequency", "rate": 100, "depth": 0.5 }
+  ],
+  "effects": [
+    { "type": "chorus", "mix": 0.5 }
+  ]
+}

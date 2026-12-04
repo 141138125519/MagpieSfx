@@ -1,0 +1,7 @@
+{
+  "schemaVersion": 2,
+  "name": "From the future",
+  "duration": 1,
+  "export": { "sampleRate": 44100, "bitDepth": 16 },
+  "oscillators": [{ "waveform": "sine", "frequency": 440 }]
+}

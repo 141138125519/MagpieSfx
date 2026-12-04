@@ -17,6 +17,8 @@ import {
   fieldMessage,
   fieldsToFix,
   FIX_FIELDS_FIRST,
+  issueMessage,
+  problemsTitle,
   SOUND_RANDOMISED,
   LOADED_DEFAULT,
   loadedEntry,
@@ -35,6 +37,7 @@ import { downloadBlob } from '../export/download';
 import { encodeWav } from '../export/wav';
 import { loadDefaultPreset } from '../presets';
 import { createHistory, historyLabel, type History, type HistoryEntry } from '../storage/history';
+import { nameFromFileName, patchFileName, readPatchFile, serialisePatch } from '../storage/patchFile';
 
 /** The id of a number box on the page. */
 export type FieldName = string;
@@ -87,7 +90,25 @@ export interface State {
   envelopeDepths: Record<number, number>;
   /** Text for the screen reader live regions. */
   announcement: { id: number; text: string; urgent: boolean };
+  /** The problems dialog (E-PATCH-INVALID), while it is open. */
+  problems: Problems | null;
 }
+
+export interface Problems {
+  title: string;
+  items: { path: string; message: string }[];
+}
+
+/** The banners a patch file load can show, cleared when another load starts. */
+const FILE_CODES = [
+  'E-FILE-TOO-LARGE',
+  'E-FILE-READ',
+  'E-PATCH-INVALID-JSON',
+  'E-PATCH-VERSION-NEWER',
+  'E-PATCH-MIGRATE',
+  'W-PATCH-UNKNOWN-FIELDS',
+  'I-PATCH-LOADED',
+];
 
 const MAX_BANNERS = 3;
 const BANNER_SECONDS = 6;
@@ -192,6 +213,7 @@ export function createStore(
     playing: false,
     autoPlay: false,
     announcement: { id: 0, text: '', urgent: false },
+    problems: null,
   };
   const listeners = new Set<() => void>();
   const timers = new Map<string, ReturnType<typeof setTimeout>>();
@@ -227,12 +249,12 @@ export function createStore(
     set({ banners: state.banners.filter((b) => b.code !== code) });
   }
 
-  /** `spoken` replaces the usual screen reader text. */
-  function show(error: AppError, spoken?: string) {
+  /** `spoken` replaces the usual screen reader text. Null says nothing, for a banner spoken with another. */
+  function show(error: AppError, spoken?: string | null) {
     clearTimeout(timers.get(error.code));
     const others = state.banners.filter((b) => b.code !== error.code);
     set({ banners: [error, ...others].slice(0, MAX_BANNERS) });
-    announce(spoken ?? spokenText(error), error.severity === 'error');
+    if (spoken !== null) announce(spoken ?? spokenText(error), error.severity === 'error');
     if (error.severity === 'success' || error.severity === 'info') {
       timers.set(
         error.code,
@@ -653,7 +675,7 @@ export function createStore(
       return false;
     }
     remember();
-    loadPatch(next, loadedEntry(historyLabel(entry)));
+    loadPatch(next, loadedEntry(historyLabel(entry)), { fileName: defaultWavName(next.name) });
     return true;
   }
 
@@ -667,6 +689,83 @@ export function createStore(
     loadPatch(randomisePatch(state.patch, seed), SOUND_RANDOMISED);
   }
 
+  /**
+   * Tidies the File name, which also names the sound (D-43). The name is
+   * kept when the box still holds the name's default file name, and
+   * renaming doesn't render or play, because the sound hasn't changed.
+   */
+  function commitFileName() {
+    const { patch: current } = state;
+    const fileName = normaliseWavName(state.fileName, current.name);
+    const name = fileName === defaultWavName(current.name) ? current.name : (nameFromFileName(fileName) ?? current.name);
+    set({ fileName, patch: name === current.name ? current : { ...current, name } });
+  }
+
+  /** Downloads the sound as a patch file (D-44). Returns the first invalid field, which should get focus, or null. */
+  function savePatch(): FieldName | null {
+    const invalid = firstInvalid();
+    if (invalid) {
+      announce(FIX_FIELDS_FIRST, true);
+      return invalid;
+    }
+    commitFileName();
+    remember();
+    const fileName = patchFileName(state.fileName);
+    downloadBlob(new Blob([serialisePatch(state.patch, __APP_VERSION__)], { type: 'application/json' }), fileName);
+    show(banner('I-PATCH-SAVED', { fileName }));
+    return null;
+  }
+
+  /**
+   * Loads a patch file (spec section 7.2, D-45). Each step that fails shows
+   * its own banner, or the problems dialog, and leaves the sound and History
+   * as they were. `choose` opens the file picker, for "Choose another file".
+   * Works while a field is invalid, like the other loads. Returns whether it loaded.
+   */
+  async function loadPatchFile(file: File, choose: () => void): Promise<boolean> {
+    FILE_CODES.forEach(dismiss);
+    const result = await readPatchFile(file);
+    const chooseAnother = { label: 'Choose another file', run: choose };
+    if (!result.ok) {
+      console.error(result);
+      switch (result.code) {
+        case 'E-FILE-TOO-LARGE':
+          show(banner(result.code, {}, { actions: [chooseAnother] }));
+          break;
+        case 'E-FILE-READ': {
+          const retry = { label: 'Retry', run: () => void loadPatchFile(file, choose) };
+          show(banner(result.code, {}, { details: errorDetails(result.error), actions: [retry] }));
+          break;
+        }
+        case 'E-PATCH-INVALID-JSON':
+        case 'E-PATCH-MIGRATE':
+          show(banner(result.code, {}, { details: errorDetails(result.error), actions: [chooseAnother] }));
+          break;
+        case 'E-PATCH-VERSION-NEWER':
+          show(banner(result.code, { version: result.version }, { actions: [{ label: 'Reload page', run: () => location.reload() }] }));
+          break;
+        case 'E-PATCH-INVALID':
+          set({
+            problems: {
+              title: problemsTitle(result.issues.length),
+              items: result.issues.map((issue) => ({ path: issue.path, message: issueMessage(issue, result.raw) })),
+            },
+          });
+          break;
+      }
+      return false;
+    }
+    const { patch: next, ignored } = result;
+    remember();
+    const loaded = banner('I-PATCH-LOADED', { name: next.name });
+    const warning = ignored.length > 0 ? banner('W-PATCH-UNKNOWN-FIELDS', { paths: ignored }) : null;
+    // Spoken together, because a second announcement would cut off the first.
+    loadPatch(next, [loaded, ...(warning ? [warning] : [])].map(spokenText).join(' '), { fileName: defaultWavName(next.name) });
+    if (warning) show(warning, null);
+    show(loaded, null);
+    return true;
+  }
+
   /** Returns the first invalid field, which should get focus, or null once the export has been tried. */
   async function exportWav(): Promise<FieldName | null> {
     const invalid = firstInvalid();
@@ -675,11 +774,11 @@ export function createStore(
       return invalid;
     }
     if (state.busy) return null;
+    commitFileName();
     remember();
 
-    const { patch: current } = state;
+    const { patch: current, fileName } = state;
     const { sampleRate, bitDepth } = current.export;
-    const fileName = normaliseWavName(state.fileName, current.name);
     const retry = { label: 'Retry', run: () => void exportWav() };
     ['E-RENDER-FAIL', 'E-EXPORT-FAIL', 'W-CLIPPING', 'W-SILENT'].forEach(dismiss);
     set({ busy: true, fileName });
@@ -742,7 +841,10 @@ export function createStore(
     setFilter,
     setDuration,
     setFileName: (fileName: string) => set({ fileName }),
-    commitFileName: () => set({ fileName: normaliseWavName(state.fileName, state.patch.name) }),
+    commitFileName,
+    savePatch,
+    loadPatchFile,
+    closeProblems: () => set({ problems: null }),
     setFieldError,
     loadDefault,
     loadHistory,
@@ -757,7 +859,10 @@ export function createStore(
       show(
         banner('E-UNEXPECTED', {}, {
           details: errorDetails(error),
-          actions: [{ label: 'Reload page', run: () => location.reload() }],
+          actions: [
+            { label: 'Save patch', run: () => void savePatch() },
+            { label: 'Reload page', run: () => location.reload() },
+          ],
         }),
       );
     },
