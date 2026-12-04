@@ -434,9 +434,9 @@ describe('envelope validation', () => {
       '$.modulation[1].target target-range',
       '$.modulation[1].rate range',
     ]);
-    // Ten problems, as in the spec. Effects are refused as a whole until FR-07.
+    // Exactly the ten problems the spec lists.
     expect(result).toHaveLength(10);
-    expect(result.at(-1)).toBe('$.effects unsupported');
+    expect(result.at(-1)).toBe('$.effects[0].type enum');
   });
 
   it.each([

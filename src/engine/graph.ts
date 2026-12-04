@@ -1,4 +1,4 @@
-import type { Envelope, FilterType, Lfo, Patch } from '../core/types';
+import type { Effect, Envelope, FilterType, Lfo, Patch } from '../core/types';
 import { frameCount } from './frames';
 import { generateNoise } from './noise';
 
@@ -12,6 +12,44 @@ export const FADE_SECONDS = 0.002;
  */
 export function biquadQ(type: FilterType, q: number): number {
   return type === 'lowpass' || type === 'highpass' ? 20 * Math.log10(q) : q;
+}
+
+/** Points in the distortion curve. Odd, so the middle point maps silence to silence. */
+const CURVE_POINTS = 2049;
+
+/**
+ * The distortion curve: tanh(k·x) / tanh(k) with k = 50 × amount (D-29).
+ * At amount 0 it is a straight line, so the sound passes through unchanged.
+ */
+export function distortionCurve(amount: number): Float32Array<ArrayBuffer> {
+  const k = 50 * amount;
+  const curve = new Float32Array(CURVE_POINTS);
+  for (let i = 0; i < CURVE_POINTS; i++) {
+    const x = (2 * i) / (CURVE_POINTS - 1) - 1;
+    curve[i] = k === 0 ? x : Math.tanh(k * x) / Math.tanh(k);
+  }
+  return curve;
+}
+
+/** ln(1000): a reverb dies away by 60 dB over its decay time. */
+const MINUS_60_DB = Math.log(1000);
+
+/**
+ * A reverb's impulse response: white noise dying away by 60 dB over `decay`
+ * seconds, scaled so the reverb is about as loud as the plain sound (D-30).
+ */
+export function reverbImpulse(decay: number, sampleRate: number, seed: number): Float32Array<ArrayBuffer> {
+  const frames = Math.max(1, Math.round(decay * sampleRate));
+  const samples = generateNoise('white', frames, sampleRate, seed);
+  let energy = 0;
+  for (let i = 0; i < frames; i++) {
+    samples[i]! *= Math.exp((-MINUS_60_DB * i) / (decay * sampleRate));
+    energy += samples[i]! ** 2;
+  }
+  const scale = energy > 0 ? 1 / Math.sqrt(energy) : 0;
+  const impulse = new Float32Array(frames);
+  for (let i = 0; i < frames; i++) impulse[i] = samples[i]! * scale;
+  return impulse;
 }
 
 /**
@@ -128,15 +166,65 @@ export function buildGraph(
   // The master volume is always 1, so it is only built when something modulates it.
   const master: AudioNode = modulated('master.gain') ? volume('master.gain', 1, fade) : fade;
 
-  // Without a filter, the sources go straight to the master volume, as before.
-  let mix: AudioNode = master;
+  /**
+   * One effect between `output` and what comes before it. Mix is a
+   * crossfade: the plain sound at 1 - mix, the effect at mix (D-29).
+   * Returns its input.
+   */
+  function effect(settings: Effect, index: number, output: AudioNode): AudioNode {
+    const input = ctx.createGain();
+    const dry = ctx.createGain();
+    dry.gain.value = 1 - settings.mix;
+    input.connect(dry).connect(output);
+    const wet = ctx.createGain();
+    wet.gain.value = settings.mix;
+    wet.connect(output);
+    switch (settings.type) {
+      case 'distortion': {
+        const shaper = ctx.createWaveShaper();
+        shaper.curve = distortionCurve(settings.amount);
+        shaper.oversample = '4x';
+        input.connect(shaper).connect(wet);
+        break;
+      }
+      case 'delay': {
+        // Web Audio needs at least 128 frames in a loop, so time is at least 0.02 s (spec section 4.3).
+        const delay = ctx.createDelay(1);
+        delay.delayTime.value = settings.time;
+        const feedback = ctx.createGain();
+        feedback.gain.value = settings.feedback;
+        input.connect(delay).connect(wet);
+        delay.connect(feedback).connect(delay);
+        break;
+      }
+      case 'reverb': {
+        // Made at the context's rate, which the ConvolverNode requires (D-30).
+        // Each reverb has its own seed, so two reverbs don't sound alike.
+        const impulse = reverbImpulse(settings.decay, ctx.sampleRate, (patch.seed + 1 + index) >>> 0);
+        const buffer = ctx.createBuffer(1, impulse.length, ctx.sampleRate);
+        buffer.copyToChannel(impulse, 0);
+        const reverb = ctx.createConvolver();
+        reverb.normalize = false;
+        reverb.buffer = buffer;
+        input.connect(reverb).connect(wet);
+        break;
+      }
+    }
+    return input;
+  }
+
+  // Effects run in patch order, so they are built backwards from the master volume.
+  const effects = patch.effects.reduceRight<AudioNode>((output, settings, i) => effect(settings, i, output), master);
+
+  // Without a filter or effects, the sources go straight to the master volume, as before.
+  let mix: AudioNode = effects;
   if (patch.filter) {
     const filter = ctx.createBiquadFilter();
     filter.type = patch.filter.type;
     filter.frequency.value = patch.filter.frequency;
     filter.Q.value = biquadQ(patch.filter.type, patch.filter.q);
     vary(filter.frequency, 'filter.frequency', patch.filter.frequency);
-    filter.connect(master);
+    filter.connect(effects);
     mix = filter;
   }
 

@@ -11,6 +11,12 @@ export const DEFAULTS = {
   addedFilter: { type: 'lowpass', frequency: 2000, q: 0.707 },
   noiseType: 'white',
   noiseGain: 0,
+  /** For an effect added on the page: clearly heard, but not overwhelming (D-28). */
+  addedEffects: {
+    distortion: { type: 'distortion', amount: 0.3, mix: 0.5 },
+    delay: { type: 'delay', time: 0.15, feedback: 0.3, mix: 0.3 },
+    reverb: { type: 'reverb', decay: 1, mix: 0.3 },
+  },
   lfoWaveform: 'sine',
   envelopeDepth: 1,
   /** For an LFO added on the page: a light vibrato on the first oscillator (D-25). */

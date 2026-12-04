@@ -1,12 +1,17 @@
 import { DEFAULTS } from '../core/defaults';
-import { MAX_MODULATORS, MAX_OSCILLATORS } from '../core/limits';
+import { MAX_EFFECTS, MAX_MODULATORS, MAX_OSCILLATORS } from '../core/limits';
 import { defaultWavName, normaliseWavName } from '../core/slug';
 import { envelopeTargets, isAmplitude, targetLabel, targetsFor, withoutFilter, withoutOscillator, type Pruned } from '../core/targets';
-import type { Envelope, Lfo, Oscillator, Patch } from '../core/types';
-import { checkEnvelopeTiming } from '../core/validate';
+import type { Effect, EffectType, Envelope, Lfo, Oscillator, Patch } from '../core/types';
+import { checkEnvelopeTiming, EFFECT_FIELDS } from '../core/validate';
 import type { AppError } from '../errors/appError';
 import {
   banner,
+  effectAdded,
+  effectCannotMove,
+  effectLimit,
+  effectMoved,
+  effectRemoved,
   filterSwitched,
   envelopeNoTarget,
   fieldMessage,
@@ -35,12 +40,20 @@ type ModulatorFieldName = 'target' | 'waveform' | 'rate' | 'depth' | 'attack' | 
 /** `timing` is the envelope card's own error, about its three times together. */
 export const modulatorField = (id: number, field: ModulatorFieldName) => `mod-${id}-${field}`;
 
+/** The id of an effect card's field, such as `fx-3-mix`. */
+export const effectField = (id: number, field: string) => `fx-${id}-${field}`;
+
+/** An effect's number fields, in page order. */
+export const effectFields = (type: EffectType) => Object.keys(EFFECT_FIELDS[type]);
+
 export interface State {
   patch: Patch;
   /** One per oscillator, so a card keeps its typed text and errors when another is removed. Not saved. */
   oscillatorIds: number[];
   /** One per modulator, for the same reason. Not saved. */
   modulatorIds: number[];
+  /** One per effect, for the same reason. Not saved. */
+  effectIds: number[];
   /** Goes up when a whole patch is loaded, so fields drop any half-typed text. */
   revision: number;
   fileName: string;
@@ -79,6 +92,10 @@ function fieldOrder(state: State): FieldName[] {
         ? (['attack', 'decay', 'sustain', 'release', 'depth', 'timing'] as const).map((f) => modulatorField(id, f))
         : [modulatorField(id, 'rate'), modulatorField(id, 'depth')],
     ),
+    ...state.effectIds.flatMap((id, i) => {
+      const effect = state.patch.effects[i];
+      return effect ? effectFields(effect.type).map((f) => effectField(id, f)) : [];
+    }),
     'duration',
   ];
 }
@@ -130,6 +147,7 @@ export function createStore(player: Pick<LivePlayer, 'play' | 'stop'> = new Live
     patch,
     oscillatorIds: newIds(patch.oscillators),
     modulatorIds: newIds(patch.modulation),
+    effectIds: newIds(patch.effects),
     lastFilter: { ...DEFAULTS.addedFilter },
     envelopeDepths: {},
     revision: 0,
@@ -353,6 +371,52 @@ export function createStore(player: Pick<LivePlayer, 'play' | 'stop'> = new Live
     );
   }
 
+  /** Returns the new effect's id, or null if there is no room. */
+  function addEffect(type: EffectType): number | null {
+    const { effects } = state.patch;
+    if (effects.length >= MAX_EFFECTS) {
+      announce(effectLimit(MAX_EFFECTS), false);
+      return null;
+    }
+    const id = nextId++;
+    changePatch({ effects: [...effects, { ...DEFAULTS.addedEffects[type] }] }, { effectIds: [...state.effectIds, id] });
+    announce(effectAdded(effects.length + 1, type), false);
+    return id;
+  }
+
+  /** Returns the id of the effect that should get focus, or null if none are left. */
+  function removeEffect(id: number): number | null {
+    const index = state.effectIds.indexOf(id);
+    if (index < 0) return null;
+    const effectIds = state.effectIds.filter((other) => other !== id);
+    const prefix = effectField(id, '');
+    const fieldErrors = Object.fromEntries(Object.entries(state.fieldErrors).filter(([f]) => !f.startsWith(prefix)));
+    changePatch({ effects: state.patch.effects.filter((_, i) => i !== index) }, { effectIds, fieldErrors });
+    announce(effectRemoved(index + 1, effectIds.length), false);
+    return effectIds[Math.min(index, effectIds.length - 1)] ?? null;
+  }
+
+  /** Moves an effect one place earlier (-1) or later (+1) in the processing order. */
+  function moveEffect(id: number, by: -1 | 1) {
+    const index = state.effectIds.indexOf(id);
+    const to = index + by;
+    if (index < 0) return;
+    if (to < 0 || to >= state.effectIds.length) {
+      announce(effectCannotMove(by < 0), false);
+      return;
+    }
+    const swap = <T>(list: T[]) => list.map((item, i) => (i === index ? list[to]! : i === to ? list[index]! : item));
+    changePatch({ effects: swap(state.patch.effects) }, { effectIds: swap(state.effectIds) });
+    announce(effectMoved(index + 1, by < 0), false);
+  }
+
+  function setEffect(id: number, change: Partial<Record<string, number>>) {
+    const index = state.effectIds.indexOf(id);
+    changePatch({
+      effects: state.patch.effects.map((e, i) => (i === index ? ({ ...e, ...change } as Effect) : e)),
+    });
+  }
+
   function setLfo(id: number, change: Partial<Omit<Lfo, 'source'>>) {
     const index = state.modulatorIds.indexOf(id);
     changePatch({
@@ -449,6 +513,7 @@ export function createStore(player: Pick<LivePlayer, 'play' | 'stop'> = new Live
       patch: next,
       oscillatorIds: newIds(next.oscillators),
       modulatorIds: newIds(next.modulation),
+      effectIds: newIds(next.effects),
       lastFilter: { ...DEFAULTS.addedFilter },
       envelopeDepths: {},
       revision: state.revision + 1,
@@ -528,6 +593,10 @@ export function createStore(player: Pick<LivePlayer, 'play' | 'stop'> = new Live
     addEnvelope,
     setEnvelope,
     setModulatorTarget,
+    addEffect,
+    removeEffect,
+    moveEffect,
+    setEffect,
     setFilterEnabled,
     setFilter,
     setDuration,

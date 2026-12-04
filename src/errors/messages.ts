@@ -84,6 +84,13 @@ export const modulatorAdded = (number: number, kind: string) => `Modulator ${num
 export const modulatorRemoved = (number: number, left: number) => `Modulator ${number} removed. ${left} left.`;
 export const modulatorLimit = (max: number) => `A sound can have at most ${max} modulators.`;
 
+export const effectAdded = (number: number, type: string) => `Effect ${number} added: ${type}.`;
+export const effectRemoved = (number: number, left: number) => `Effect ${number} removed. ${left} left.`;
+export const effectLimit = (max: number) => `A sound can have at most ${max} effects.`;
+export const effectMoved = (number: number, up: boolean) =>
+  `Effect ${number} moved ${up ? 'up' : 'down'}. It is now effect ${up ? number - 1 : number + 1}.`;
+export const effectCannotMove = (up: boolean) => (up ? 'This effect is already first.' : 'This effect is already last.');
+
 export const envelopeNoTarget = 'Every setting already has an envelope. Remove one to add another.';
 
 export const filterSwitched = (on: boolean) => (on ? 'Filter on.' : 'Filter off.');

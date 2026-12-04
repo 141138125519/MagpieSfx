@@ -2,13 +2,14 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
 import { LIMITS, MAX_OSCILLATORS } from '../core/limits';
 import { checkDuration } from '../core/validate';
 import { MessageArea } from './components/MessageArea';
+import { EffectsPanel } from './components/EffectsPanel';
 import { FilterPanel } from './components/FilterPanel';
 import { ModulationPanel } from './components/ModulationPanel';
 import { NoisePanel } from './components/NoisePanel';
 import { NumberField } from './components/NumberField';
 import { OscillatorCard } from './components/OscillatorCard';
 import { roundDuration } from './numbers';
-import { fixCount, modulatorField, oscillatorField, pageErrors, type Store } from './store';
+import { effectField, effectFields, fixCount, modulatorField, oscillatorField, pageErrors, type Store } from './store';
 
 const { duration: DUR } = LIMITS;
 
@@ -16,7 +17,7 @@ export function App({ store }: { store: Store }) {
   const [state, setState] = useState(store.get);
   useEffect(() => store.subscribe(() => setState(store.get())), [store]);
 
-  const { patch, oscillatorIds, modulatorIds, revision, fieldErrors, busy, playing } = state;
+  const { patch, oscillatorIds, modulatorIds, effectIds, revision, fieldErrors, busy, playing } = state;
   const { sampleRate, bitDepth } = patch.export;
   // Includes envelope timing errors, which come from the patch.
   const errors = pageErrors(state);
@@ -49,7 +50,7 @@ export function App({ store }: { store: Store }) {
     if (pendingFocus.current === null) return;
     document.getElementById(pendingFocus.current)?.focus();
     pendingFocus.current = null;
-  }, [oscillatorIds, modulatorIds]);
+  }, [oscillatorIds, modulatorIds, effectIds]);
 
   function focusWaveform(id: number | null) {
     if (id !== null) pendingFocus.current = oscillatorField(id, 'waveform');
@@ -143,6 +144,29 @@ export function App({ store }: { store: Store }) {
           onChangeEnvelope={store.setEnvelope}
           onError={store.setFieldError}
           onRemove={(id) => focusModulator(store.removeModulator(id))}
+        />
+
+        <EffectsPanel
+          patch={patch}
+          effectIds={effectIds}
+          errors={errors}
+          onAdd={(type) => {
+            const id = store.addEffect(type);
+            if (id !== null) pendingFocus.current = effectField(id, effectFields(type)[0]!);
+          }}
+          onChange={store.setEffect}
+          onError={store.setFieldError}
+          onMove={(id, by) => {
+            // Moving a card in the page can drop focus, so it is put back on the button.
+            const to = effectIds.indexOf(id) + by;
+            if (to >= 0 && to < effectIds.length) pendingFocus.current = effectField(id, by < 0 ? 'up' : 'down');
+            store.moveEffect(id, by);
+          }}
+          onRemove={(id) => {
+            const next = store.removeEffect(id);
+            const effect = next === null ? undefined : store.get().patch.effects[store.get().effectIds.indexOf(next)];
+            pendingFocus.current = next !== null && effect ? effectField(next, effectFields(effect.type)[0]!) : 'effect-type';
+          }}
         />
 
         <section class="panel" aria-labelledby="length-heading">
