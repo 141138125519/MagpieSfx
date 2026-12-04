@@ -380,3 +380,22 @@ describe('Library', () => {
     expect(result.violations).toEqual([]);
   });
 });
+
+describe('Save patch', () => {
+  it('sits in the Library under Patch files, and focuses an invalid field instead of saving', async () => {
+    const library = screen.getByRole('region', { name: 'Library' });
+    const button = screen.getByRole('button', { name: 'Save patch' });
+    expect(library.contains(button)).toBe(true);
+    expect(screen.getByRole('heading', { name: 'Patch files', level: 3 })).toBeTruthy();
+    expect(button.getAttribute('aria-describedby')).toBe('save-patch-help');
+    type('duration', 'abc');
+    await click('Save patch');
+    expect(document.activeElement?.id).toBe('duration');
+  });
+
+  it('explains that the File name names the sound, and has no axe violations', async () => {
+    expect(document.getElementById('file-name-help')!.textContent).toContain('The name of this sound and its saved files.');
+    const result = await axe.run(document.body, { rules: { 'color-contrast': { enabled: false } } });
+    expect(result.violations).toEqual([]);
+  });
+});

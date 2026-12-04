@@ -21,6 +21,7 @@ export const BANNER_SEVERITY = {
   'W-SILENT': 'warning',
   'W-STORAGE': 'warning',
   'I-EXPORTED': 'success',
+  'I-PATCH-SAVED': 'success',
   'I-MODULATORS-REMOVED': 'info',
 } as const satisfies Record<string, Severity>;
 

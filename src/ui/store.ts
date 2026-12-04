@@ -35,6 +35,7 @@ import { downloadBlob } from '../export/download';
 import { encodeWav } from '../export/wav';
 import { loadDefaultPreset } from '../presets';
 import { createHistory, historyLabel, type History, type HistoryEntry } from '../storage/history';
+import { nameFromFileName, patchFileName, serialisePatch } from '../storage/patchFile';
 
 /** The id of a number box on the page. */
 export type FieldName = string;
@@ -653,7 +654,7 @@ export function createStore(
       return false;
     }
     remember();
-    loadPatch(next, loadedEntry(historyLabel(entry)));
+    loadPatch(next, loadedEntry(historyLabel(entry)), { fileName: defaultWavName(next.name) });
     return true;
   }
 
@@ -667,6 +668,33 @@ export function createStore(
     loadPatch(randomisePatch(state.patch, seed), SOUND_RANDOMISED);
   }
 
+  /**
+   * Tidies the File name, which also names the sound (D-43). The name is
+   * kept when the box still holds the name's default file name, and
+   * renaming doesn't render or play, because the sound hasn't changed.
+   */
+  function commitFileName() {
+    const { patch: current } = state;
+    const fileName = normaliseWavName(state.fileName, current.name);
+    const name = fileName === defaultWavName(current.name) ? current.name : (nameFromFileName(fileName) ?? current.name);
+    set({ fileName, patch: name === current.name ? current : { ...current, name } });
+  }
+
+  /** Downloads the sound as a patch file (D-44). Returns the first invalid field, which should get focus, or null. */
+  function savePatch(): FieldName | null {
+    const invalid = firstInvalid();
+    if (invalid) {
+      announce(FIX_FIELDS_FIRST, true);
+      return invalid;
+    }
+    commitFileName();
+    remember();
+    const fileName = patchFileName(state.fileName);
+    downloadBlob(new Blob([serialisePatch(state.patch, __APP_VERSION__)], { type: 'application/json' }), fileName);
+    show(banner('I-PATCH-SAVED', { fileName }));
+    return null;
+  }
+
   /** Returns the first invalid field, which should get focus, or null once the export has been tried. */
   async function exportWav(): Promise<FieldName | null> {
     const invalid = firstInvalid();
@@ -675,11 +703,11 @@ export function createStore(
       return invalid;
     }
     if (state.busy) return null;
+    commitFileName();
     remember();
 
-    const { patch: current } = state;
+    const { patch: current, fileName } = state;
     const { sampleRate, bitDepth } = current.export;
-    const fileName = normaliseWavName(state.fileName, current.name);
     const retry = { label: 'Retry', run: () => void exportWav() };
     ['E-RENDER-FAIL', 'E-EXPORT-FAIL', 'W-CLIPPING', 'W-SILENT'].forEach(dismiss);
     set({ busy: true, fileName });
@@ -742,7 +770,8 @@ export function createStore(
     setFilter,
     setDuration,
     setFileName: (fileName: string) => set({ fileName }),
-    commitFileName: () => set({ fileName: normaliseWavName(state.fileName, state.patch.name) }),
+    commitFileName,
+    savePatch,
     setFieldError,
     loadDefault,
     loadHistory,
@@ -757,7 +786,10 @@ export function createStore(
       show(
         banner('E-UNEXPECTED', {}, {
           details: errorDetails(error),
-          actions: [{ label: 'Reload page', run: () => location.reload() }],
+          actions: [
+            { label: 'Save patch', run: () => void savePatch() },
+            { label: 'Reload page', run: () => location.reload() },
+          ],
         }),
       );
     },

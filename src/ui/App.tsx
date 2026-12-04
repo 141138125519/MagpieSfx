@@ -199,6 +199,10 @@ export function App({ store }: { store: Store }) {
         <LibraryPanel
           history={state.history}
           onLoadDefault={store.loadDefault}
+          onSavePatch={() => {
+            const invalid = store.savePatch();
+            if (invalid) document.getElementById(invalid)?.focus();
+          }}
           onLoadHistory={(id) => {
             if (store.loadHistory(id)) return;
             // The entry failed its check and was removed, so its button has gone.
@@ -266,7 +270,7 @@ export function App({ store }: { store: Store }) {
               onBlur={store.commitFileName}
             />
             <p id="file-name-help" class="help">
-              The name of the saved file. “.wav” is added if it’s missing.
+              The name of this sound and its saved files. “.wav” is added if it’s missing.
             </p>
           </div>
           <button

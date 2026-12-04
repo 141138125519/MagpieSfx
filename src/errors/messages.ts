@@ -15,6 +15,7 @@ interface BannerParams {
   'W-SILENT': NoParams;
   'W-STORAGE': NoParams;
   'I-EXPORTED': { fileName: string; bytes: number; sampleRate: number; bitDepth: number };
+  'I-PATCH-SAVED': { fileName: string };
   'I-MODULATORS-REMOVED': { count: number; label: string };
 }
 
@@ -39,7 +40,7 @@ const BANNERS: { [C in BannerCode]: (p: BannerParams[C]) => { title: string; mes
   // The MVP cannot save patch files, so this does not suggest saving one.
   'E-UNEXPECTED': () => ({
     title: 'Unexpected problem',
-    message: 'Something went wrong. Your current sound is still here. If the problem continues, reload the page.',
+    message: 'Something went wrong. Your current sound is still here. Save a patch file to be safe, then reload the page.',
   }),
   'W-CLIPPING': ({ overDb }) => ({
     title: 'Sound is too loud',
@@ -49,14 +50,17 @@ const BANNERS: { [C in BannerCode]: (p: BannerParams[C]) => { title: string; mes
     title: 'Sound is silent',
     message: 'This sound is silent. Check that an oscillator or the noise level is above zero.',
   }),
-  // MVP wording: "Use Save patch to keep a sound." returns with patch files (FR-14).
   'W-STORAGE': () => ({
     title: 'History not kept',
-    message: "Your browser won't let MagpieSfx keep your sound history, so it will be lost when you close the tab.",
+    message: "Your browser won't let MagpieSfx keep your sound history, so it will be lost when you close the tab. Use Save patch to keep a sound.",
   }),
   'I-EXPORTED': ({ fileName, bytes, sampleRate, bitDepth }) => ({
     title: 'Export complete',
     message: `Saved ${fileName} (${(bytes / 1024).toFixed(1)} KB, ${sampleRate} Hz, ${bitDepth}-bit).`,
+  }),
+  'I-PATCH-SAVED': ({ fileName }) => ({
+    title: 'Patch saved',
+    message: `Saved ${fileName}.`,
   }),
   'I-MODULATORS-REMOVED': ({ count, label }) => ({
     title: 'Modulators removed',
