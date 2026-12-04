@@ -1,4 +1,4 @@
-import type { FilterType, Lfo, Patch } from '../core/types';
+import type { Envelope, FilterType, Lfo, Patch } from '../core/types';
 import { frameCount } from './frames';
 import { generateNoise } from './noise';
 
@@ -45,6 +45,31 @@ export function buildGraph(
 ): AudioScheduledSourceNode[] {
   const lfoSources: OscillatorNode[] = [];
   const lfosFor = (target: string) => patch.modulation.filter((m): m is Lfo => m.source === 'lfo' && m.target === target);
+  const envelopeFor = (target: string) =>
+    patch.modulation.find((m): m is Envelope => m.source === 'envelope' && m.target === target);
+  const modulated = (target: string) => patch.modulation.some((m) => m.target === target);
+
+  /**
+   * Moves `param` along the envelope's shape, from `low` (silent, or the
+   * base value) up to `high` and back (spec section 5.2).
+   */
+  function envelope(param: AudioParam, settings: Envelope, low: number, high: number) {
+    const { attack, decay, sustain, release } = settings;
+    const held = low + (high - low) * sustain;
+    const points: [number, number][] = [
+      [startTime + attack, high],
+      [startTime + attack + decay, held],
+      [endTime - release, held],
+      [endTime, low],
+    ];
+    param.setValueAtTime(low, startTime);
+    // The end can be a fraction of a frame before `duration`, so times never go backwards.
+    let time = startTime;
+    for (const [at, value] of points) {
+      time = Math.max(time, at);
+      param.linearRampToValueAtTime(value, time);
+    }
+  }
 
   /** An LFO's wave, between -1 and 1 times `scale`. */
   function lfo(settings: Lfo, scale: number): GainNode {
@@ -68,6 +93,12 @@ export function buildGraph(
     const input = ctx.createGain();
     input.gain.value = base;
     let last: AudioNode = input;
+    const shape = envelopeFor(target);
+    if (shape) {
+      const stage = ctx.createGain();
+      envelope(stage.gain, shape, 0, 1);
+      last = last.connect(stage);
+    }
     for (const settings of lfosFor(target)) {
       const stage = ctx.createGain();
       lfo(settings, settings.depth).connect(stage.gain);
@@ -77,8 +108,13 @@ export function buildGraph(
     return input;
   }
 
-  /** A pitch or cutoff: each LFO adds base × depth × lfo to it (spec section 5.2). */
+  /**
+   * A pitch or cutoff: an envelope moves it from base to base × (1 + depth)
+   * and back, and each LFO adds base × depth × lfo to it (spec section 5.2).
+   */
   function vary(param: AudioParam, target: string, base: number) {
+    const shape = envelopeFor(target);
+    if (shape) envelope(param, shape, base, base * (1 + shape.depth));
     for (const settings of lfosFor(target)) lfo(settings, base * settings.depth).connect(param);
   }
 
@@ -90,7 +126,7 @@ export function buildGraph(
   fade.connect(destination);
 
   // The master volume is always 1, so it is only built when something modulates it.
-  const master: AudioNode = lfosFor('master.gain').length > 0 ? volume('master.gain', 1, fade) : fade;
+  const master: AudioNode = modulated('master.gain') ? volume('master.gain', 1, fade) : fade;
 
   // Without a filter, the sources go straight to the master volume, as before.
   let mix: AudioNode = master;

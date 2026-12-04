@@ -1,12 +1,15 @@
 import { DEFAULTS } from '../core/defaults';
 import { MAX_MODULATORS, MAX_OSCILLATORS } from '../core/limits';
 import { defaultWavName, normaliseWavName } from '../core/slug';
-import { targetLabel, withoutFilter, withoutOscillator, type Pruned } from '../core/targets';
-import type { Lfo, Oscillator, Patch } from '../core/types';
+import { envelopeTargets, isAmplitude, targetLabel, targetsFor, withoutFilter, withoutOscillator, type Pruned } from '../core/targets';
+import type { Envelope, Lfo, Oscillator, Patch } from '../core/types';
+import { checkEnvelopeTiming } from '../core/validate';
 import type { AppError } from '../errors/appError';
 import {
   banner,
   filterSwitched,
+  envelopeNoTarget,
+  fieldMessage,
   FIX_FIELDS_FIRST,
   modulatorAdded,
   modulatorLimit,
@@ -26,7 +29,10 @@ export type FieldName = string;
 
 export const oscillatorField = (id: number, field: 'waveform' | 'frequency' | 'detune' | 'gain') => `osc-${id}-${field}`;
 
-export const modulatorField = (id: number, field: 'target' | 'waveform' | 'rate' | 'depth') => `mod-${id}-${field}`;
+type ModulatorFieldName = 'target' | 'waveform' | 'rate' | 'depth' | 'attack' | 'decay' | 'sustain' | 'release' | 'timing';
+
+/** `timing` is the envelope card's own error, about its three times together. */
+export const modulatorField = (id: number, field: ModulatorFieldName) => `mod-${id}-${field}`;
 
 export interface State {
   patch: Patch;
@@ -44,6 +50,8 @@ export interface State {
   autoPlay: boolean;
   /** The filter settings to restore when it is turned back on. Not saved. */
   lastFilter: NonNullable<Patch['filter']>;
+  /** The depth each envelope had before it was moved to a volume, to restore later. Not saved. */
+  envelopeDepths: Record<number, number>;
   /** Text for the screen reader live regions. */
   announcement: { id: number; text: string; urgent: boolean };
 }
@@ -65,9 +73,35 @@ function fieldOrder(state: State): FieldName[] {
     ]),
     'noise-gain',
     ...(state.patch.filter ? ['filter-frequency', 'filter-q'] : []),
-    ...state.modulatorIds.flatMap((id) => [modulatorField(id, 'rate'), modulatorField(id, 'depth')]),
+    ...state.modulatorIds.flatMap((id, i) =>
+      state.patch.modulation[i]?.source === 'envelope'
+        ? (['attack', 'decay', 'sustain', 'release', 'depth', 'timing'] as const).map((f) => modulatorField(id, f))
+        : [modulatorField(id, 'rate'), modulatorField(id, 'depth')],
+    ),
     'duration',
   ];
+}
+
+/**
+ * Every error on the page. Envelope timing errors are worked out from the
+ * patch, so a duration change flags or clears them by itself (D-13).
+ */
+export function pageErrors(state: State): Record<FieldName, string> {
+  const errors = { ...state.fieldErrors };
+  state.patch.modulation.forEach((m, i) => {
+    const issue = m.source === 'envelope' && checkEnvelopeTiming(m, state.patch.duration);
+    if (issue) errors[modulatorField(state.modulatorIds[i]!, 'timing')] = fieldMessage(issue);
+  });
+  return errors;
+}
+
+/** Shrinks a new envelope's times to fit a short sound, never past it. */
+function fitted(envelope: Envelope, duration: number): Envelope {
+  const { attack, decay, release } = envelope;
+  const scale = duration / (attack + decay + release);
+  if (scale >= 1) return envelope;
+  const shrink = (t: number) => Math.floor(t * scale * 1000) / 1000;
+  return { ...envelope, attack: shrink(attack), decay: shrink(decay), release: shrink(release) };
 }
 
 const spokenText = ({ severity, message }: AppError) => `${severity === 'success' ? '' : `${severity}: `}${message}`;
@@ -84,6 +118,7 @@ export function createStore(player: Pick<LivePlayer, 'play' | 'stop'> = new Live
     oscillatorIds: newIds(patch.oscillators),
     modulatorIds: newIds(patch.modulation),
     lastFilter: { ...DEFAULTS.addedFilter },
+    envelopeDepths: {},
     revision: 0,
     fileName: defaultWavName(patch.name),
     fieldErrors: {},
@@ -244,6 +279,67 @@ export function createStore(player: Pick<LivePlayer, 'play' | 'stop'> = new Live
     return modulatorIds[Math.min(index, modulatorIds.length - 1)] ?? null;
   }
 
+  /** Returns the new envelope's id, or null if there is no room or every target has one. */
+  function addEnvelope(): number | null {
+    const { modulation } = state.patch;
+    if (modulation.length >= MAX_MODULATORS) {
+      announce(modulatorLimit(MAX_MODULATORS), false);
+      return null;
+    }
+    const taken = envelopeTargets(modulation);
+    const free = targetsFor(state.patch).filter((t) => !taken.has(t));
+    if (free.length === 0) {
+      announce(envelopeNoTarget, false);
+      return null;
+    }
+    const target = free.includes(DEFAULTS.addedEnvelope.target) ? DEFAULTS.addedEnvelope.target : free[0]!;
+    const id = nextId++;
+    const envelope = fitted({ ...DEFAULTS.addedEnvelope, target }, state.patch.duration);
+    changePatch({ modulation: [...modulation, envelope] }, { modulatorIds: [...state.modulatorIds, id] });
+    announce(modulatorAdded(modulation.length + 1, 'envelope'), false);
+    return id;
+  }
+
+  function setEnvelope(id: number, change: Partial<Omit<Envelope, 'source' | 'target'>>) {
+    const index = state.modulatorIds.indexOf(id);
+    changePatch({
+      modulation: state.patch.modulation.map((m, i) => (i === index && m.source === 'envelope' ? { ...m, ...change } : m)),
+    });
+  }
+
+  /**
+   * Moving an envelope to a volume sets its depth to 1 and keeps the old
+   * depth, which comes back when it moves to a pitch or cutoff (spec section 8.2).
+   * A target that already has an envelope is refused.
+   */
+  function setModulatorTarget(id: number, target: string) {
+    const index = state.modulatorIds.indexOf(id);
+    const modulator = state.patch.modulation[index];
+    if (!modulator) return;
+    if (modulator.source === 'lfo') {
+      setLfo(id, { target });
+      return;
+    }
+    if (envelopeTargets(state.patch.modulation, index).has(target)) return;
+    const wasVolume = isAmplitude(modulator.target);
+    const toVolume = isAmplitude(target);
+    let depth = modulator.depth;
+    const envelopeDepths = { ...state.envelopeDepths };
+    const fieldErrors = { ...state.fieldErrors };
+    if (toVolume && !wasVolume) {
+      envelopeDepths[id] = depth;
+      depth = 1;
+      // The depth box is hidden, so an error there could not be fixed.
+      delete fieldErrors[modulatorField(id, 'depth')];
+    } else if (!toVolume && wasVolume) {
+      depth = envelopeDepths[id] ?? DEFAULTS.envelopeDepth;
+    }
+    changePatch(
+      { modulation: state.patch.modulation.map((m, i) => (i === index ? { ...modulator, target, depth } : m)) },
+      { envelopeDepths, fieldErrors },
+    );
+  }
+
   function setLfo(id: number, change: Partial<Omit<Lfo, 'source'>>) {
     const index = state.modulatorIds.indexOf(id);
     changePatch({
@@ -272,7 +368,13 @@ export function createStore(player: Pick<LivePlayer, 'play' | 'stop'> = new Live
     set({ autoPlay });
   }
 
-  const firstInvalid = () => fieldOrder(state).find((f) => state.fieldErrors[f] !== undefined);
+  /** A card's timing error sends focus to its Attack box. */
+  const firstInvalid = () => {
+    const errors = pageErrors(state);
+    return fieldOrder(state)
+      .find((f) => errors[f] !== undefined)
+      ?.replace(/-timing$/, '-attack');
+  };
 
   async function play(): Promise<void> {
     clearTimeout(autoPlayTimer);
@@ -327,6 +429,7 @@ export function createStore(player: Pick<LivePlayer, 'play' | 'stop'> = new Live
       oscillatorIds: newIds(next.oscillators),
       modulatorIds: newIds(next.modulation),
       lastFilter: { ...DEFAULTS.addedFilter },
+      envelopeDepths: {},
       revision: state.revision + 1,
       fileName: defaultWavName(next.name),
       fieldErrors: {},
@@ -401,6 +504,9 @@ export function createStore(player: Pick<LivePlayer, 'play' | 'stop'> = new Live
     addLfo,
     removeModulator,
     setLfo,
+    addEnvelope,
+    setEnvelope,
+    setModulatorTarget,
     setFilterEnabled,
     setFilter,
     setDuration: (duration: number) => changePatch({ duration }),

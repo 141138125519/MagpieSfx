@@ -8,7 +8,7 @@ import { NoisePanel } from './components/NoisePanel';
 import { NumberField } from './components/NumberField';
 import { OscillatorCard } from './components/OscillatorCard';
 import { roundDuration } from './numbers';
-import { modulatorField, oscillatorField, type Store } from './store';
+import { modulatorField, oscillatorField, pageErrors, type Store } from './store';
 
 const { duration: DUR } = LIMITS;
 
@@ -18,7 +18,9 @@ export function App({ store }: { store: Store }) {
 
   const { patch, oscillatorIds, modulatorIds, revision, fieldErrors, busy, playing } = state;
   const { sampleRate, bitDepth } = patch.export;
-  const blocked = Object.keys(fieldErrors).length > 0;
+  // Includes envelope timing errors, which come from the patch.
+  const errors = pageErrors(state);
+  const blocked = Object.keys(errors).length > 0;
 
   async function onExport() {
     const invalid = await store.exportWav();
@@ -122,12 +124,18 @@ export function App({ store }: { store: Store }) {
         <ModulationPanel
           patch={patch}
           modulatorIds={modulatorIds}
-          errors={fieldErrors}
+          errors={errors}
           onAddLfo={() => {
             const id = store.addLfo();
             if (id !== null) focusModulator(id);
           }}
+          onAddEnvelope={() => {
+            const id = store.addEnvelope();
+            if (id !== null) focusModulator(id);
+          }}
+          onTarget={store.setModulatorTarget}
           onChangeLfo={store.setLfo}
+          onChangeEnvelope={store.setEnvelope}
           onError={store.setFieldError}
           onRemove={(id) => focusModulator(store.removeModulator(id))}
         />

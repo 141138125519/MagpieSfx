@@ -65,6 +65,11 @@ export function targetLabel(target: string): string {
   }
 }
 
+/** Targets that already have an envelope, leaving out modulator `except` (one envelope per target). */
+export function envelopeTargets(modulation: Modulator[], except = -1): Set<string> {
+  return new Set(modulation.filter((m, i) => m.source === 'envelope' && i !== except).map((m) => m.target));
+}
+
 export interface Pruned {
   modulation: Modulator[];
   /** One entry per old modulator: whether it is still there. */

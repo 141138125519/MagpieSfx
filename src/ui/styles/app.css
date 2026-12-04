@@ -169,6 +169,12 @@ button {
   cursor: pointer;
 }
 
+.button-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
 button.primary {
   margin-top: 0.75rem;
   border-color: var(--accent);

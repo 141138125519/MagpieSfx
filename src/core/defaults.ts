@@ -12,6 +12,9 @@ export const DEFAULTS = {
   noiseType: 'white',
   noiseGain: 0,
   lfoWaveform: 'sine',
+  envelopeDepth: 1,
   /** For an LFO added on the page: a light vibrato on the first oscillator (D-25). */
   addedLfo: { source: 'lfo', target: 'oscillators.0.frequency', waveform: 'sine', rate: 6, depth: 0.02 },
+  /** For an envelope added on the page: a short fade in and out (D-26). The times shrink to fit a short sound. */
+  addedEnvelope: { source: 'envelope', target: 'master.gain', attack: 0.01, decay: 0.1, sustain: 0.7, release: 0.1, depth: 1 },
 } as const;

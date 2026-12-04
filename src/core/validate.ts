@@ -1,6 +1,6 @@
 import { DEFAULTS } from './defaults';
 import { LIMITS, MAX_MODULATORS, MAX_OSCILLATORS, NAME_MAX_LENGTH, SEED_MAX, type Limit } from './limits';
-import { parseTarget, TARGET_FORMS } from './targets';
+import { isAmplitude, parseTarget, TARGET_FORMS } from './targets';
 import {
   BIT_DEPTHS,
   FILTER_TYPES,
@@ -9,6 +9,7 @@ import {
   SAMPLE_RATES,
   WAVEFORMS,
   type BitDepth,
+  type Envelope,
   type FilterType,
   type Modulator,
   type NoiseType,
@@ -32,6 +33,12 @@ export type IssueCode =
   /** A modulation target that needs something the patch does not have, such as a filter. */
   | 'target-missing'
   | 'target-range'
+  /** A second envelope on one target. */
+  | 'envelope-taken'
+  /** An envelope depth other than 1 on a volume. */
+  | 'depth-fixed'
+  /** Attack, decay and release add up to more than the duration. */
+  | 'envelope-too-long'
   /** A v1 feature that this build cannot play yet. */
   | 'unsupported';
 
@@ -102,6 +109,30 @@ export function checkLfoRate(value: number, path = '$.modulation[0].rate'): Issu
 
 export function checkLfoDepth(value: number, path = '$.modulation[0].depth'): Issue | null {
   return checkRange(path, 'lfoDepth', value, 'depth');
+}
+
+export function checkEnvTime(value: number, field: 'attack' | 'decay' | 'release', path = `$.modulation[0].${field}`): Issue | null {
+  return checkRange(path, 'envTime', value, field);
+}
+
+export function checkSustain(value: number, path = '$.modulation[0].sustain'): Issue | null {
+  return checkRange(path, 'sustain', value);
+}
+
+export function checkEnvDepth(value: number, path = '$.modulation[0].depth'): Issue | null {
+  return checkRange(path, 'envDepth', value, 'depth');
+}
+
+/** E-FIELD-ENVELOPE: an envelope must fit in the sound. */
+export function checkEnvelopeTiming(
+  envelope: Pick<Envelope, 'attack' | 'decay' | 'release'>,
+  duration: number,
+  path = '$.modulation[0]',
+): Issue | null {
+  const total = envelope.attack + envelope.decay + envelope.release;
+  // Rounded, so 0.1 + 0.2 typed by hand is not reported as too long.
+  if (Math.round(total * 1e9) <= Math.round(duration * 1e9)) return null;
+  return { path, code: 'envelope-too-long', params: { total: +total.toFixed(6), duration } };
 }
 
 /** Pass `sampleRate` as null to skip the Nyquist check. */
@@ -287,6 +318,33 @@ export function validatePatch(raw: unknown): ValidateResult {
   };
 
   const modulation: Modulator[] = [];
+  const envelopeTargets = new Set<string>();
+  const readEnvelope = (m: Raw, path: string) => {
+    warnUnknown(m, ['source', 'target', 'attack', 'decay', 'sustain', 'release', 'depth'], path);
+    const target = readTarget(m, `${path}.target`);
+    if (target !== null && envelopeTargets.has(target)) {
+      add(`${path}.target`, 'envelope-taken', { target });
+    }
+    if (target !== null) envelopeTargets.add(target);
+    const attack = readNumber(m, 'attack', `${path}.attack`, undefined, 'envTime');
+    const decay = readNumber(m, 'decay', `${path}.decay`, undefined, 'envTime');
+    const sustain = readNumber(m, 'sustain', `${path}.sustain`);
+    const release = readNumber(m, 'release', `${path}.release`, undefined, 'envTime');
+    let depth = readNumber(m, 'depth', `${path}.depth`, DEFAULTS.envelopeDepth, 'envDepth');
+    if (depth !== null && depth !== 1 && target !== null && isAmplitude(target)) {
+      add(`${path}.depth`, 'depth-fixed', { target, value: depth });
+      depth = null;
+    }
+    if (attack === null || decay === null || sustain === null || release === null) return;
+    // A cross-field check, so it is skipped while the duration is itself wrong.
+    if (duration !== null) {
+      const issue = checkEnvelopeTiming({ attack, decay, release }, duration, path);
+      if (issue) issues.push(issue);
+    }
+    if (target !== null && depth !== null) {
+      modulation.push({ source: 'envelope', target, attack, decay, sustain, release, depth });
+    }
+  };
   if (raw.modulation !== undefined) {
     if (!Array.isArray(raw.modulation)) add('$.modulation', 'type', { field: 'modulation', type: 'list' });
     else {
@@ -299,11 +357,11 @@ export function validatePatch(raw: unknown): ValidateResult {
           return;
         }
         const source = readEnum(m, 'source', MODULATION_SOURCES, `${path}.source`);
+        if (source === null) return;
         if (source === 'envelope') {
-          add(path, 'unsupported', { field: 'envelope' });
+          readEnvelope(m, path);
           return;
         }
-        if (source === null) return;
         warnUnknown(m, ['source', 'target', 'waveform', 'rate', 'depth'], path);
         const target = readTarget(m, `${path}.target`);
         const waveform = readEnum<Waveform>(m, 'waveform', WAVEFORMS, `${path}.waveform`, DEFAULTS.lfoWaveform);

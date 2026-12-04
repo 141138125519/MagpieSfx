@@ -9,14 +9,26 @@ import {
   withoutFilter,
   withoutOscillator,
 } from '../src/core/targets';
-import type { Lfo, Modulator, Patch } from '../src/core/types';
-import { checkLfoRate, validatePatch } from '../src/core/validate';
+import type { Envelope, Lfo, Modulator, Patch } from '../src/core/types';
+import { checkEnvelopeTiming, checkLfoRate, validatePatch, type Issue } from '../src/core/validate';
+import { fieldMessage } from '../src/errors/messages';
 import { buildGraph } from '../src/engine/graph';
 import { fromLog, roundRate, toLog } from '../src/ui/numbers';
-import { createStore, modulatorField } from '../src/ui/store';
+import { createStore, modulatorField, pageErrors } from '../src/ui/store';
 import { loadDefaultPreset } from '../src/presets';
 
 const lfo = (target: string, rate = 6, depth = 0.5): Lfo => ({ source: 'lfo', target, waveform: 'sine', rate, depth });
+
+const env = (target: string, change: Partial<Envelope> = {}): Envelope => ({
+  source: 'envelope',
+  target,
+  attack: 0.1,
+  decay: 0.2,
+  sustain: 0.5,
+  release: 0.3,
+  depth: 1,
+  ...change,
+});
 
 const minimal = (modulation: unknown[], extra: object = {}) => ({
   schemaVersion: 1,
@@ -206,8 +218,11 @@ function chain(node: FakeNode): string[] {
   while (current) {
     if (current.kind === 'gain') {
       const lfos = current.gain.inputs.map(describeLfo);
-      const faded = current.gain.setValueAtTime.mock.calls.length > 0;
-      steps.push(faded ? 'fade' : lfos.length ? `stage (${lfos.join(', ')})` : `gain ${current.gain.value}`);
+      const automated = current.gain.setValueAtTime.mock.calls.length > 0;
+      const faded = automated && current.outputs.some((o) => o instanceof FakeNode && o.kind === 'destination');
+      steps.push(
+        faded ? 'fade' : automated ? 'envelope' : lfos.length ? `stage (${lfos.join(', ')})` : `gain ${current.gain.value}`,
+      );
     } else steps.push(current.kind);
     current = current.outputs.find((o): o is FakeNode => o instanceof FakeNode);
   }
@@ -373,5 +388,209 @@ describe('LFOs in the store', () => {
     store.loadDefault();
     expect(store.get().patch.modulation).toEqual([]);
     expect(store.get().modulatorIds).toEqual([]);
+  });
+});
+
+describe('envelope validation', () => {
+  const one = (change: Partial<Envelope> = {}, extra: object = {}) =>
+    minimal([{ ...env('oscillators.0.frequency'), ...change }], extra);
+
+  it('accepts the Retro blip example (11.5) and fills in depth', () => {
+    const result = validatePatch({
+      schemaVersion: 1,
+      name: 'Retro blip',
+      seed: 99,
+      duration: 0.25,
+      export: { sampleRate: 22050, bitDepth: 8 },
+      oscillators: [{ waveform: 'square', frequency: 660, detune: 0, gain: 0.5 }],
+      noise: { type: 'white', gain: 0.05 },
+      filter: { type: 'highpass', frequency: 300, q: 0.707 },
+      modulation: [
+        { source: 'lfo', target: 'oscillators.0.frequency', waveform: 'sine', rate: 30, depth: 0.05 },
+        { source: 'envelope', target: 'master.gain', attack: 0.001, decay: 0.08, sustain: 0.4, release: 0.1 },
+      ],
+      effects: [],
+    });
+    expect(result.ok && result.patch.modulation[1]).toEqual(
+      env('master.gain', { attack: 0.001, decay: 0.08, sustain: 0.4, release: 0.1 }),
+    );
+  });
+
+  it('reports the modulation problems in example 11.6, but not the timing', () => {
+    const result = issues({
+      schemaVersion: 1,
+      name: 'Broken',
+      duration: 7,
+      export: { sampleRate: 44000, bitDepth: 12 },
+      oscillators: [{ waveform: 'saw', frequency: 5, gain: 2 }],
+      modulation: [
+        { source: 'envelope', target: 'filter.frequency', attack: 2, decay: 2, sustain: 0.5, release: 2 },
+        { source: 'lfo', target: 'oscillators.3.frequency', rate: 100, depth: 0.5 },
+      ],
+      effects: [{ type: 'chorus', mix: 0.5 }],
+    });
+    expect(result.filter((i) => i.startsWith('$.modulation'))).toEqual([
+      '$.modulation[0].target target-missing',
+      '$.modulation[1].target target-range',
+      '$.modulation[1].rate range',
+    ]);
+    // Ten problems, as in the spec. Effects are refused as a whole until FR-07.
+    expect(result).toHaveLength(10);
+    expect(result.at(-1)).toBe('$.effects unsupported');
+  });
+
+  it.each([
+    ['attack', 0, -0.01],
+    ['attack', 5, 5.01],
+    ['decay', 0, -0.01],
+    ['release', 0, -0.01],
+    ['sustain', 0, -0.01],
+    ['sustain', 1, 1.01],
+    ['depth', 0, -0.1],
+    ['depth', 10, 10.1],
+  ])('checks the limits of %s', (field, good, bad) => {
+    const times = { attack: 0, decay: 0, release: 0 };
+    expect(issues(one({ ...times, [field]: good }, { duration: 5 }))).toEqual([]);
+    expect(issues(one({ ...times, [field]: bad }, { duration: 5 }))).toEqual([`$.modulation[0].${field} range`]);
+  });
+
+  it('allows one envelope per target, and any number of LFOs', () => {
+    const twice = minimal([env('master.gain'), lfo('master.gain'), env('master.gain'), env('noise.gain')]);
+    expect(issues(twice)).toEqual(['$.modulation[2].target envelope-taken']);
+  });
+
+  it('keeps volume envelopes at depth 1', () => {
+    expect(issues(minimal([env('master.gain', { depth: 1 })]))).toEqual([]);
+    expect(issues(minimal([env('noise.gain', { depth: 2 })]))).toEqual(['$.modulation[0].depth depth-fixed']);
+  });
+
+  it('checks that the times fit in the sound, skipping it when the duration is wrong', () => {
+    expect(issues(one({ attack: 0.1, decay: 0.2, release: 0.7 }))).toEqual([]);
+    expect(issues(one({ attack: 0.5, decay: 0.3, release: 0.3 }))).toEqual(['$.modulation[0] envelope-too-long']);
+    expect(issues(one({ attack: 0.5, decay: 0.3, release: 0.3 }, { duration: 6 }))).toEqual(['$.duration range']);
+  });
+
+  it('words the timing error as the spec does', () => {
+    const issue = checkEnvelopeTiming({ attack: 0.5, decay: 0.3, release: 0.3 }, 1) as Issue;
+    expect(fieldMessage(issue)).toBe(
+      'Attack, decay and release add up to 1.1 s, which is longer than the sound (1 s). Shorten them or lengthen the sound.',
+    );
+  });
+});
+
+describe('envelopes in the graph', () => {
+  let ctx: FakeContext;
+  beforeEach(() => {
+    ctx = new FakeContext();
+    (globalThis as { __ctx?: FakeContext }).__ctx = ctx;
+  });
+
+  const build = (modulation: Modulator[], endTime = 2) => {
+    const patch = { ...loadDefaultPreset(), modulation };
+    return buildGraph(ctx as unknown as BaseAudioContext, patch, null, 1, endTime) as unknown as FakeNode[];
+  };
+  const calls = (param: FakeParam) => [
+    ...param.setValueAtTime.mock.calls.map(([v, t]) => `set ${v} at ${t}`),
+    ...param.linearRampToValueAtTime.mock.calls.map(([v, t]) => `ramp ${+v.toFixed(6)} at ${+t.toFixed(6)}`),
+  ];
+
+  it('puts the envelope stage before the LFO stages (D-11)', () => {
+    const [osc] = build([lfo('master.gain', 4, 0.5), env('master.gain')]);
+    expect(chain(osc!)).toEqual(['oscillator', 'gain 0.8', 'gain 1', 'envelope', 'stage (lfo sine 4 Hz × 0.5)', 'fade', 'destination']);
+    const stage = osc!.outputs[0] as FakeNode;
+    const envelopeStage = (stage.outputs[0] as FakeNode).outputs[0] as FakeNode;
+    expect(calls(envelopeStage.gain)).toEqual([
+      'set 0 at 1',
+      'ramp 1 at 1.1',
+      'ramp 0.5 at 1.3',
+      'ramp 0.5 at 1.7',
+      'ramp 0 at 2',
+    ]);
+  });
+
+  it('sweeps a pitch from base to base × (1 + depth) and back, like the laser example', () => {
+    const [osc] = build([env('oscillators.0.frequency', { attack: 0, decay: 0.3, sustain: 0, release: 0, depth: 6 })]);
+    expect(calls(osc!.frequency)).toEqual([
+      'set 440 at 1',
+      'ramp 3080 at 1',
+      'ramp 440 at 1.3',
+      'ramp 440 at 2',
+      'ramp 440 at 2',
+    ]);
+  });
+
+  it('never schedules a time earlier than the one before', () => {
+    const [osc] = build([env('master.gain', { attack: 0.5, decay: 0.5, release: 0 })], 1.99);
+    const stage = ((osc!.outputs[0] as FakeNode).outputs[0] as FakeNode).outputs[0] as FakeNode;
+    const times = stage.gain.linearRampToValueAtTime.mock.calls.map(([, t]) => t);
+    expect(times).toEqual([...times].sort((a, b) => a - b));
+  });
+});
+
+describe('envelopes in the store', () => {
+  const player = { play: vi.fn(() => Promise.resolve()), stop: vi.fn() };
+  beforeEach(() => vi.useFakeTimers());
+  afterEach(() => vi.useRealTimers());
+
+  it('adds a fade on Master volume (D-26), then uses the first free target', () => {
+    const store = createStore(player);
+    store.addEnvelope();
+    expect(store.get().announcement.text).toBe('Modulator 1 added: envelope.');
+    store.addEnvelope();
+    expect(store.get().patch.modulation).toEqual([
+      env('master.gain', { attack: 0.01, decay: 0.1, sustain: 0.7, release: 0.1 }),
+      env('oscillators.0.frequency', { attack: 0.01, decay: 0.1, sustain: 0.7, release: 0.1 }),
+    ]);
+  });
+
+  it('shrinks a new envelope to fit a short sound', () => {
+    const store = createStore(player);
+    store.setDuration(0.1);
+    store.addEnvelope();
+    const added = store.get().patch.modulation[0] as Envelope;
+    expect([added.attack, added.decay, added.release]).toEqual([0.004, 0.047, 0.047]);
+    expect(pageErrors(store.get())).toEqual({});
+  });
+
+  it('refuses an envelope when every target has one', () => {
+    const store = createStore(player);
+    for (let i = 0; i < 4; i++) expect(store.addEnvelope()).not.toBeNull();
+    expect(store.addEnvelope()).toBeNull();
+    expect(store.get().announcement.text).toBe('Every setting already has an envelope. Remove one to add another.');
+    // The filter adds a free target.
+    store.setFilterEnabled(true);
+    expect(store.addEnvelope()).not.toBeNull();
+    expect(store.get().patch.modulation.at(-1)!.target).toBe('filter.frequency');
+  });
+
+  it('hides the depth on a volume and brings it back on a pitch', () => {
+    const store = createStore(player);
+    store.addEnvelope();
+    const id = store.addEnvelope()!;
+    store.setEnvelope(id, { depth: 6 });
+    store.setFieldError(modulatorField(id, 'depth'), 'Enter a value between 0 and 10.');
+    store.setModulatorTarget(id, 'master.gain'); // Taken, so refused.
+    expect(store.get().patch.modulation[1]).toMatchObject({ target: 'oscillators.0.frequency', depth: 6 });
+    store.setModulatorTarget(id, 'noise.gain');
+    expect(store.get().patch.modulation[1]).toMatchObject({ target: 'noise.gain', depth: 1 });
+    expect(store.get().fieldErrors).toEqual({});
+    store.setModulatorTarget(id, 'oscillators.0.gain');
+    expect(store.get().patch.modulation[1]).toMatchObject({ depth: 1 });
+    store.setModulatorTarget(id, 'oscillators.0.frequency');
+    expect(store.get().patch.modulation[1]).toMatchObject({ target: 'oscillators.0.frequency', depth: 6 });
+  });
+
+  it('flags an envelope when the sound is shortened, and clears it when lengthened (D-13)', () => {
+    const store = createStore(player);
+    const id = store.addEnvelope()!;
+    store.setEnvelope(id, { attack: 0.2 });
+    expect(pageErrors(store.get())).toEqual({});
+    store.setDuration(0.3);
+    expect(store.get().patch.duration).toBe(0.3);
+    expect(pageErrors(store.get())[modulatorField(id, 'timing')]).toMatch(/^Attack, decay and release add up to 0.4 s/);
+    expect(store.togglePlay()).toBe(modulatorField(id, 'attack'));
+    expect(player.play).not.toHaveBeenCalled();
+    store.setDuration(0.4);
+    expect(pageErrors(store.get())).toEqual({});
   });
 });

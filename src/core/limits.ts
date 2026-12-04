@@ -12,6 +12,9 @@ export const LIMITS = {
   q: { min: 0.1, max: 20, unit: '' },
   lfoRate: { min: 0.1, max: 50, unit: 'Hz' },
   lfoDepth: { min: 0, max: 1, unit: '' },
+  envTime: { min: 0, max: 5, unit: 's' },
+  sustain: { min: 0, max: 1, unit: '' },
+  envDepth: { min: 0, max: 10, unit: '' },
 } as const satisfies Record<string, Limit>;
 
 export const NAME_MAX_LENGTH = 60;
