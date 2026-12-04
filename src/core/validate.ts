@@ -41,9 +41,7 @@ export type IssueCode =
   /** An envelope depth other than 1 on a volume. */
   | 'depth-fixed'
   /** Attack, decay and release add up to more than the duration. */
-  | 'envelope-too-long'
-  /** A v1 feature that this build cannot play yet. */
-  | 'unsupported';
+  | 'envelope-too-long';
 
 export interface Issue {
   path: string;
@@ -132,9 +130,6 @@ export const EFFECT_FIELDS = {
   delay: { time: 'delayTime', feedback: 'feedback', mix: 'mix' },
   reverb: { decay: 'reverbDecay', mix: 'mix' },
 } as const satisfies Record<EffectType, Record<string, NumberField>>;
-
-/** Effect types this build can play. Delay and reverb follow in FR-07 part 2. */
-const BUILT_EFFECTS: readonly EffectType[] = ['distortion'];
 
 /** Checks one number field of an effect, such as a delay's `time`. */
 export function checkEffectField<T extends EffectType>(
@@ -412,11 +407,6 @@ export function validatePatch(raw: unknown): ValidateResult {
         }
         const type = readEnum<EffectType>(e, 'type', EFFECT_TYPES, `${path}.type`);
         if (type === null) return;
-        // Refused rather than silently left out of the sound.
-        if (!BUILT_EFFECTS.includes(type)) {
-          add(path, 'unsupported', { field: type });
-          return;
-        }
         const fields = Object.entries(EFFECT_FIELDS[type]) as [string, NumberField][];
         warnUnknown(e, ['type', ...fields.map(([f]) => f)], path);
         const values = fields.map(([f, limit]) => [f, readNumber(e, f, `${path}.${f}`, undefined, limit)] as const);

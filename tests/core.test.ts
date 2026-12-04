@@ -152,10 +152,6 @@ describe('validatePatch', () => {
     const result = validatePatch({ ...minimal(), filter: { type: 'lowpass', frequency: 500, gain: 2 } });
     expect(result).toMatchObject({ ok: true, warnings: [{ path: '$.filter.gain', code: 'unknown-field' }] });
   });
-
-  it('refuses effects not built yet rather than leaving them out of the sound', () => {
-    expect(issues({ ...minimal(), effects: [{ type: 'reverb' }] })).toEqual(['$.effects[0] unsupported']);
-  });
 });
 
 describe('file names', () => {

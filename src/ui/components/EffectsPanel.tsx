@@ -1,12 +1,9 @@
 import { useState } from 'preact/hooks';
 import { MAX_EFFECTS } from '../../core/limits';
-import type { EffectType, Patch } from '../../core/types';
+import { EFFECT_TYPES, type EffectType, type Patch } from '../../core/types';
 import type { FieldName } from '../store';
 import { EFFECT_LABELS, EffectCard } from './EffectCard';
 import { SelectField } from './SelectField';
-
-/** The effects this build can add. Delay and reverb follow in FR-07 part 2. */
-const AVAILABLE: readonly EffectType[] = ['distortion'];
 
 const TYPE_HELP: Record<EffectType, string> = {
   distortion: 'Distortion makes the sound rough and buzzy.',
@@ -26,7 +23,7 @@ interface Props {
 }
 
 export function EffectsPanel({ patch, effectIds, errors, onAdd, onChange, onError, onMove, onRemove }: Props) {
-  const [type, setType] = useState<EffectType>(AVAILABLE[0]!);
+  const [type, setType] = useState<EffectType>('distortion');
   const full = patch.effects.length >= MAX_EFFECTS;
   return (
     <section class="panel" aria-labelledby="effects-heading">
@@ -54,7 +51,7 @@ export function EffectsPanel({ patch, effectIds, errors, onAdd, onChange, onErro
         label="Effect type"
         help={TYPE_HELP[type]}
         value={type}
-        options={AVAILABLE}
+        options={EFFECT_TYPES}
         optionLabels={EFFECT_LABELS}
         onChange={setType}
       />

@@ -31,6 +31,27 @@ export function distortionCurve(amount: number): Float32Array<ArrayBuffer> {
   return curve;
 }
 
+/** ln(1000): a reverb dies away by 60 dB over its decay time. */
+const MINUS_60_DB = Math.log(1000);
+
+/**
+ * A reverb's impulse response: white noise dying away by 60 dB over `decay`
+ * seconds, scaled so the reverb is about as loud as the plain sound (D-30).
+ */
+export function reverbImpulse(decay: number, sampleRate: number, seed: number): Float32Array<ArrayBuffer> {
+  const frames = Math.max(1, Math.round(decay * sampleRate));
+  const samples = generateNoise('white', frames, sampleRate, seed);
+  let energy = 0;
+  for (let i = 0; i < frames; i++) {
+    samples[i]! *= Math.exp((-MINUS_60_DB * i) / (decay * sampleRate));
+    energy += samples[i]! ** 2;
+  }
+  const scale = energy > 0 ? 1 / Math.sqrt(energy) : 0;
+  const impulse = new Float32Array(frames);
+  for (let i = 0; i < frames; i++) impulse[i] = samples[i]! * scale;
+  return impulse;
+}
+
 /**
  * Makes the patch's noise, or null if it has none. It always uses the export
  * sample rate, so the preview plays the same noise as the exported file. The
@@ -150,7 +171,7 @@ export function buildGraph(
    * crossfade: the plain sound at 1 - mix, the effect at mix (D-29).
    * Returns its input.
    */
-  function effect(settings: Effect, output: AudioNode): AudioNode {
+  function effect(settings: Effect, index: number, output: AudioNode): AudioNode {
     const input = ctx.createGain();
     const dry = ctx.createGain();
     dry.gain.value = 1 - settings.mix;
@@ -166,14 +187,34 @@ export function buildGraph(
         input.connect(shaper).connect(wet);
         break;
       }
-      default:
-        throw new Error(`The ${settings.type} effect is not built yet.`);
+      case 'delay': {
+        // Web Audio needs at least 128 frames in a loop, so time is at least 0.02 s (spec section 4.3).
+        const delay = ctx.createDelay(1);
+        delay.delayTime.value = settings.time;
+        const feedback = ctx.createGain();
+        feedback.gain.value = settings.feedback;
+        input.connect(delay).connect(wet);
+        delay.connect(feedback).connect(delay);
+        break;
+      }
+      case 'reverb': {
+        // Made at the context's rate, which the ConvolverNode requires (D-30).
+        // Each reverb has its own seed, so two reverbs don't sound alike.
+        const impulse = reverbImpulse(settings.decay, ctx.sampleRate, (patch.seed + 1 + index) >>> 0);
+        const buffer = ctx.createBuffer(1, impulse.length, ctx.sampleRate);
+        buffer.copyToChannel(impulse, 0);
+        const reverb = ctx.createConvolver();
+        reverb.normalize = false;
+        reverb.buffer = buffer;
+        input.connect(reverb).connect(wet);
+        break;
+      }
     }
     return input;
   }
 
   // Effects run in patch order, so they are built backwards from the master volume.
-  const effects = patch.effects.reduceRight<AudioNode>((output, settings) => effect(settings, output), master);
+  const effects = patch.effects.reduceRight<AudioNode>((output, settings, i) => effect(settings, i, output), master);
 
   // Without a filter or effects, the sources go straight to the master volume, as before.
   let mix: AudioNode = effects;

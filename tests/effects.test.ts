@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Effect, Patch } from '../src/core/types';
 import { validatePatch } from '../src/core/validate';
-import { buildGraph, distortionCurve } from '../src/engine/graph';
+import { buildGraph, distortionCurve, reverbImpulse } from '../src/engine/graph';
 import { loadDefaultPreset } from '../src/presets';
 import { createStore, effectField } from '../src/ui/store';
 
@@ -55,11 +55,96 @@ describe('effect validation', () => {
     expect(result).toMatchObject({ ok: true, warnings: [{ path: '$.effects[0].drive', code: 'unknown-field' }] });
   });
 
-  it('still refuses delay and reverb until part 2', () => {
-    expect(issues(minimal([{ type: 'delay' }, { type: 'reverb' }]))).toEqual([
-      '$.effects[0] unsupported',
-      '$.effects[1] unsupported',
-    ]);
+  it.each([
+    ['delay', 'time', 0.02, 0.019],
+    ['delay', 'time', 1, 1.01],
+    ['delay', 'feedback', 0, -0.01],
+    ['delay', 'feedback', 0.95, 0.96],
+    ['delay', 'mix', 1, 1.01],
+    ['reverb', 'decay', 0.1, 0.09],
+    ['reverb', 'decay', 5, 5.01],
+    ['reverb', 'mix', 0, -0.01],
+  ])('checks the limits of %s %s', (type, field, good, bad) => {
+    const start = { delay: { type: 'delay', time: 0.15, feedback: 0.3, mix: 0.3 }, reverb: { type: 'reverb', decay: 1, mix: 0.3 } };
+    const effect = start[type as 'delay' | 'reverb'];
+    expect(issues(minimal([{ ...effect, [field]: good }]))).toEqual([]);
+    expect(issues(minimal([{ ...effect, [field]: bad }]))).toEqual([`$.effects[0].${field} range`]);
+  });
+
+  it.each([
+    [
+      'Laser zap (11.3)',
+      {
+        schemaVersion: 1,
+        name: 'Laser zap',
+        seed: 7,
+        duration: 0.4,
+        export: { sampleRate: 44100, bitDepth: 16 },
+        oscillators: [
+          { waveform: 'sawtooth', frequency: 220, detune: 0, gain: 0.5 },
+          { waveform: 'square', frequency: 110, detune: 7, gain: 0.25 },
+        ],
+        noise: { type: 'white', gain: 0 },
+        filter: { type: 'lowpass', frequency: 6000, q: 4 },
+        modulation: [
+          { source: 'envelope', target: 'oscillators.0.frequency', attack: 0.001, decay: 0.3, sustain: 0, release: 0.05, depth: 6 },
+          { source: 'envelope', target: 'oscillators.1.frequency', attack: 0.001, decay: 0.3, sustain: 0, release: 0.05, depth: 6 },
+          { source: 'envelope', target: 'master.gain', attack: 0.005, decay: 0.1, sustain: 0.6, release: 0.15 },
+          { source: 'lfo', target: 'filter.frequency', waveform: 'sine', rate: 12, depth: 0.3 },
+        ],
+        effects: [
+          { type: 'distortion', amount: 0.3, mix: 0.4 },
+          { type: 'delay', time: 0.08, feedback: 0.35, mix: 0.25 },
+        ],
+      },
+    ],
+    [
+      'Explosion (11.4)',
+      {
+        schemaVersion: 1,
+        name: 'Explosion',
+        seed: 4242,
+        duration: 1.5,
+        export: { sampleRate: 44100, bitDepth: 16 },
+        oscillators: [{ waveform: 'sine', frequency: 55, detune: 0, gain: 0.3 }],
+        noise: { type: 'brown', gain: 0.6 },
+        filter: { type: 'lowpass', frequency: 1200, q: 0.7 },
+        modulation: [
+          { source: 'envelope', target: 'oscillators.0.frequency', attack: 0.001, decay: 0.5, sustain: 0, release: 0.1, depth: 2 },
+          { source: 'envelope', target: 'filter.frequency', attack: 0.002, decay: 0.7, sustain: 0.05, release: 0.3, depth: 5 },
+          { source: 'envelope', target: 'master.gain', attack: 0.002, decay: 0.4, sustain: 0.35, release: 0.7 },
+        ],
+        effects: [
+          { type: 'distortion', amount: 0.5, mix: 0.6 },
+          { type: 'reverb', decay: 1.2, mix: 0.3 },
+        ],
+      },
+    ],
+  ])('accepts the %s example', (_name, patch) => {
+    const result = validatePatch(patch);
+    expect(result.ok && result.patch.effects).toEqual(patch.effects);
+  });
+});
+
+describe('reverb impulse (D-30)', () => {
+  it('lasts the decay time, is as loud as the plain sound and is repeatable', () => {
+    const impulse = reverbImpulse(1, 8000, 42);
+    expect(impulse).toHaveLength(8000);
+    expect(impulse.reduce((sum, x) => sum + x * x, 0)).toBeCloseTo(1, 4);
+    expect(reverbImpulse(1, 8000, 42)).toEqual(impulse);
+    expect(reverbImpulse(1, 8000, 43)).not.toEqual(impulse);
+  });
+
+  it('dies away by about 60 dB over the decay time', () => {
+    const impulse = reverbImpulse(2, 44100, 1);
+    const rms = (from: number) => {
+      const part = impulse.slice(Math.round(from * 44100), Math.round(from * 44100) + 2205);
+      return Math.sqrt(part.reduce((sum, x) => sum + x * x, 0) / part.length);
+    };
+    // Half the decay time is 30 dB down; 0.05 s windows centred a little in.
+    const db = 20 * Math.log10(rms(0.975) / rms(0));
+    expect(db).toBeGreaterThan(-32.5);
+    expect(db).toBeLessThan(-28.5);
   });
 });
 
@@ -114,10 +199,31 @@ class FakeContext {
   createBiquadFilter = () => new FakeNode('filter');
   createBufferSource = () => new FakeNode('noise');
   createWaveShaper = () => new FakeNode('shaper');
+  sampleRate = 8000;
+  delays: (FakeNode & { delayTime: { value: number } })[] = [];
+  createDelay = (max: number) => {
+    const node = Object.assign(new FakeNode(`delay (max ${max} s)`), { delayTime: { value: 0 } });
+    this.delays.push(node);
+    return node;
+  };
+  convolvers: (FakeNode & { normalize: boolean; buffer: { samples?: Float32Array } | null })[] = [];
+  createConvolver = () => {
+    const node = Object.assign(new FakeNode('convolver'), { normalize: true, buffer: null });
+    this.convolvers.push(node);
+    return node;
+  };
+  createBuffer = (_channels: number, length: number, sampleRate: number) => ({
+    length,
+    sampleRate,
+    samples: undefined as Float32Array | undefined,
+    copyToChannel(data: Float32Array) {
+      this.samples = data;
+    },
+  });
 }
 
-/** Every path from `node` to the speakers, as lists of node names. */
-function paths(node: FakeNode): string[][] {
+/** Every path from `node` to the speakers, as lists of node names. A loop is marked, not followed. */
+function paths(node: FakeNode, seen: FakeNode[] = []): string[][] {
   const name =
     node.kind === 'gain'
       ? node.gain.setValueAtTime.mock.calls.length
@@ -126,13 +232,15 @@ function paths(node: FakeNode): string[][] {
       : node.kind === 'shaper'
         ? `shaper ${node.oversample}`
         : node.kind;
+  if (seen.includes(node)) return [[`back to ${name}`]];
   if (node.outputs.length === 0) return [[name]];
-  return node.outputs.flatMap((o) => paths(o).map((p) => [name, ...p]));
+  return node.outputs.flatMap((o) => paths(o, [...seen, node]).map((p) => [name, ...p]));
 }
 
 describe('effects in the graph', () => {
+  let ctx: FakeContext;
   const build = (effects: Effect[], change: Partial<Patch> = {}) => {
-    const ctx = new FakeContext();
+    ctx = new FakeContext();
     const patch = { ...loadDefaultPreset(), effects, ...change };
     return buildGraph(ctx as unknown as BaseAudioContext, patch, null, 0, 1) as unknown as FakeNode[];
   };
@@ -153,6 +261,31 @@ describe('effects in the graph', () => {
     const filter = { type: 'lowpass' as const, frequency: 1000, q: 1 };
     const [osc] = build([distortion()], { filter });
     expect(paths(osc!)[0]!.slice(0, 4)).toEqual(['oscillator', 'gain 0.8', 'filter', 'gain 1']);
+  });
+
+  it('feeds a delay back into itself', () => {
+    const [osc] = build([{ type: 'delay', time: 0.15, feedback: 0.3, mix: 0.25 }]);
+    expect(ctx.delays[0]!.delayTime.value).toBe(0.15);
+    expect(paths(osc!).map((p) => p.join(' > '))).toEqual([
+      'oscillator > gain 0.8 > gain 1 > gain 0.75 > fade > destination',
+      'oscillator > gain 0.8 > gain 1 > delay (max 1 s) > gain 0.25 > fade > destination',
+      'oscillator > gain 0.8 > gain 1 > delay (max 1 s) > gain 0.3 > back to delay (max 1 s)',
+    ]);
+  });
+
+  it('gives each reverb its own seeded impulse at the context rate', () => {
+    build(
+      [
+        { type: 'reverb', decay: 0.5, mix: 0.3 },
+        { type: 'reverb', decay: 0.5, mix: 0.3 },
+      ],
+      { seed: 10 },
+    );
+    // Effects are built from the last to the first.
+    const [second, first] = ctx.convolvers.map((c) => c.buffer!.samples!);
+    expect(ctx.convolvers.map((c) => c.normalize)).toEqual([false, false]);
+    expect(first).toEqual(reverbImpulse(0.5, 8000, 11));
+    expect(second).toEqual(reverbImpulse(0.5, 8000, 12));
   });
 
   it('leaves a sound without effects as it was', () => {
@@ -212,6 +345,17 @@ describe('effects in the store', () => {
     expect(store.get().fieldErrors).toEqual({});
     expect(store.get().announcement.text).toBe('Effect 1 removed. 1 left.');
     expect(store.removeEffect(b)).toBeNull();
+  });
+
+  it('adds delay and reverb at their start settings (D-28)', () => {
+    const store = createStore(player);
+    store.addEffect('delay');
+    store.addEffect('reverb');
+    expect(store.get().patch.effects).toEqual([
+      { type: 'delay', time: 0.15, feedback: 0.3, mix: 0.3 },
+      { type: 'reverb', decay: 1, mix: 0.3 },
+    ]);
+    expect(store.get().announcement.text).toBe('Effect 2 added: reverb.');
   });
 
   it('plays a change with Auto-play, and Load Default removes every effect', () => {

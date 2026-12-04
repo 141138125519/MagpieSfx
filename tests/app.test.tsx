@@ -245,3 +245,19 @@ it('keeps Add effect focusable at the limit, and has no axe violations with effe
   const result = await axe.run(document.body, { rules: { 'color-contrast': { enabled: false } } });
   expect(result.violations.map((v) => `${v.id}: ${v.nodes.map((n) => n.html).join()}`)).toEqual([]);
 });
+
+it('offers all three effects and shows the right boxes on each card', async () => {
+  const list = document.getElementById('effect-type') as HTMLSelectElement;
+  expect([...list.options].map((o) => o.text)).toEqual(['Distortion', 'Delay', 'Reverb']);
+  for (const value of ['delay', 'reverb']) {
+    await act(() => void fireEvent.change(list, { target: { value } }));
+    await click('Add effect');
+  }
+  const [delay, reverb] = store.get().effectIds;
+  expect(screen.getByRole('group', { name: 'Effect 1: Delay' })).toBeTruthy();
+  expect(document.activeElement?.id).toBe(`fx-${reverb}-decay`);
+  expect(['time', 'feedback', 'mix'].map((f) => box(`fx-${delay}-${f}`).value)).toEqual(['0.15', '0.3', '0.3']);
+  expect(box(`fx-${reverb}-decay`).value).toBe('1');
+  type(`fx-${delay}-time`, '0.01');
+  expect(screen.getByText('Enter a value between 0.02 and 1 s.')).toBeTruthy();
+});
