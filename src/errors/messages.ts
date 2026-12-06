@@ -40,10 +40,9 @@ const BANNERS: { [C in BannerCode]: (p: BannerParams[C]) => { title: string; mes
     title: 'Sound not created',
     message: "Couldn't create this sound. Try changing a setting or loading the Default preset.",
   }),
-  // The MVP has no sample rate or bit depth controls, so this does not suggest lowering them.
   'E-EXPORT-FAIL': () => ({
     title: 'Export failed',
-    message: "Couldn't save the WAV file. Try again.",
+    message: "Couldn't save the WAV file. Try again, or lower the sample rate or bit depth.",
   }),
   'E-UNEXPECTED': () => ({
     title: 'Unexpected problem',

@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Patch, SampleRate } from '../src/core/types';
 import { validatePatch } from '../src/core/validate';
+import type { PlayRequest } from '../src/engine/live';
 import type { RenderResult } from '../src/engine/offline';
 import { randomise, randomisePatch, RANDOM_GAIN_SUM, RANDOM_KINDS, type RandomKind } from '../src/engine/randomise';
 import { loadDefaultPreset } from '../src/presets';
@@ -82,7 +83,7 @@ describe('Randomise in the store', () => {
   afterEach(() => vi.useRealTimers());
 
   function setup() {
-    const player = { play: vi.fn<(patch: Patch, onEnded: () => void) => Promise<void>>(() => Promise.resolve()), stop: vi.fn() };
+    const player = { play: vi.fn<(request: PlayRequest, onEnded: () => void) => Promise<void>>(() => Promise.resolve()), stop: vi.fn() };
     const render = vi.fn<(patch: Patch) => Promise<RenderResult>>(() =>
       Promise.resolve({ samples: new Float32Array(10), peak: 0.5, renderMs: 0 }),
     );
@@ -105,7 +106,9 @@ describe('Randomise in the store', () => {
     expect(after.oscillatorIds.some((id) => before.oscillatorIds.includes(id))).toBe(false);
     expect(after.announcement).toMatchObject({ text: 'Sound randomised.', urgent: false });
     await vi.advanceTimersByTimeAsync(150);
-    expect(render).toHaveBeenCalledTimes(1);
+    // Play rendered the old sound first, because nothing had been rendered yet (D-46).
+    expect(render).toHaveBeenCalledTimes(2);
+    expect(render).toHaveBeenLastCalledWith(after.patch);
     expect(store.get().display?.patch).toBe(after.patch);
   });
 
@@ -128,7 +131,7 @@ describe('Randomise in the store', () => {
     expect(player.play).not.toHaveBeenCalled();
     await vi.advanceTimersByTimeAsync(150);
     expect(player.play).toHaveBeenCalledTimes(1);
-    expect(player.play.mock.calls[0]![0]).toEqual(store.get().patch);
+    expect(player.play.mock.calls[0]![0].patch).toEqual(store.get().patch);
   });
 
   it('uses a fresh random seed each time', () => {

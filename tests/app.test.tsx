@@ -488,3 +488,61 @@ describe('Load patch', () => {
     expect(result.violations).toEqual([]);
   });
 });
+
+describe('Sample rate and bit depth (FR-13)', () => {
+  const select = (id: string) => document.getElementById(id) as HTMLSelectElement;
+  const choose = (id: string, value: string) => act(() => void fireEvent.change(select(id), { target: { value } }));
+
+  it('sits at the top of Export, with hints in the lists and help text', () => {
+    const exportRegion = screen.getByRole('region', { name: 'Export' });
+    const rate = screen.getByRole('combobox', { name: 'Sample rate' });
+    const depth = screen.getByRole('combobox', { name: 'Bit depth' });
+    expect(exportRegion.contains(rate) && exportRegion.contains(depth)).toBe(true);
+    expect(rate.compareDocumentPosition(box('file-name')) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect([...select('sample-rate').options].map((o) => o.text)).toEqual([
+      '8000 Hz (telephone)',
+      '11025 Hz (early games)',
+      '22050 Hz (retro)',
+      '44100 Hz (CD quality, default)',
+      '48000 Hz (video)',
+      '96000 Hz (studio)',
+    ]);
+    expect([...select('bit-depth').options].map((o) => o.text)).toEqual([
+      '8-bit (retro, noisy)',
+      '16-bit (CD quality, default)',
+      '24-bit (studio)',
+      '32-bit (largest files)',
+    ]);
+    expect(select('sample-rate').value).toBe('44100');
+    expect(select('bit-depth').value).toBe('16');
+    expect(document.getElementById('sample-rate-help')!.textContent).toContain('Every frequency must stay below half this rate.');
+    expect(document.getElementById('bit-depth-help')!.textContent).toBe(
+      'How finely each sample is stored. Lower depths add hiss and sound more retro.',
+    );
+    expect(screen.getByText('Format: WAV, mono')).toBeTruthy();
+  });
+
+  it('changes the patch when a list changes', async () => {
+    await choose('sample-rate', '22050');
+    await choose('bit-depth', '8');
+    expect(store.get().patch.export).toEqual({ sampleRate: 22050, bitDepth: 8 });
+  });
+
+  it('flags a frequency above half a lower rate where it is, and has no axe violations', async () => {
+    type('osc-1-frequency', '5000');
+    await choose('sample-rate', '8000');
+    const frequency = box('osc-1-frequency');
+    expect(frequency.value).toBe('5000');
+    expect(frequency.getAttribute('aria-invalid')).toBe('true');
+    const message = document.getElementById(frequency.getAttribute('aria-describedby')!.split(' ').find((id) => id.endsWith('error'))!);
+    expect(message?.textContent).toContain('At 8000 Hz, frequency must be below 4000 Hz.');
+    expect(screen.getByText('1 field needs fixing before you can play or export.', { selector: '.banner p' })).toBeTruthy();
+    const result = await axe.run(document.body, { rules: { 'color-contrast': { enabled: false } } });
+    expect(result.violations).toEqual([]);
+    await click('Play');
+    expect(document.activeElement?.id).toBe('osc-1-frequency');
+    await choose('sample-rate', '44100');
+    expect(box('osc-1-frequency').getAttribute('aria-invalid')).toBeNull();
+    expect(screen.queryByText('1 field needs fixing before you can play or export.', { selector: '.banner p' })).toBeNull();
+  });
+});

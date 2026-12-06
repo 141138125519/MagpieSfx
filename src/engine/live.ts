@@ -1,5 +1,5 @@
 import type { Patch } from '../core/types';
-import { buildGraph, createNoiseBuffer, FADE_SECONDS } from './graph';
+import { FADE_SECONDS } from './graph';
 
 /** The browser could not create an AudioContext. */
 export class AudioInitError extends Error {
@@ -21,11 +21,27 @@ const LOOKAHEAD_SECONDS = 0.03;
 const RESUME_TIMEOUT_MS = 3000;
 
 interface Voice {
-  sources: AudioScheduledSourceNode[];
+  source: AudioBufferSourceNode;
   output: GainNode;
 }
 
-/** Plays one sound at a time through the speakers. */
+/** A sound rendered at the export sample rate, already rounded to the bit depth. */
+export interface RenderedSound {
+  samples: Float32Array<ArrayBuffer>;
+  sampleRate: number;
+}
+
+/** What Play plays: the patch, and its sound once it has been rendered. */
+export interface PlayRequest {
+  patch: Patch;
+  sound: Promise<RenderedSound>;
+}
+
+/**
+ * Plays one sound at a time through the speakers. Since FR-13 it plays the
+ * rendered sound, so Play sounds like the export (D-46). The browser
+ * converts the export sample rate to the sound card's.
+ */
 export class LivePlayer {
   #ctx: AudioContext | null = null;
   #voice: Voice | null = null;
@@ -35,8 +51,10 @@ export class LivePlayer {
   /**
    * Replaces anything already playing. Resolves once the sound is scheduled.
    * `onEnded` is called when it finishes by itself, not when it is stopped or replaced.
+   * Audio is started before waiting for the sound, while the click still counts
+   * as the user's. A sound that fails to render rejects with its own error.
    */
-  async play(patch: Patch, onEnded: () => void): Promise<void> {
+  async play({ sound }: PlayRequest, onEnded: () => void): Promise<void> {
     this.stop();
     const token = this.#token;
     const ctx = this.#context();
@@ -49,16 +67,26 @@ export class LivePlayer {
       }
     }
     if (token !== this.#token) return;
+    let rendered: RenderedSound;
+    try {
+      rendered = await sound;
+    } catch (error) {
+      if (token !== this.#token) return;
+      throw error;
+    }
+    if (token !== this.#token) return;
 
-    // Made before the start time is chosen, so slow noise cannot use up the head start.
-    const noiseBuffer = createNoiseBuffer(ctx, patch);
+    const buffer = ctx.createBuffer(1, rendered.samples.length, rendered.sampleRate);
+    buffer.copyToChannel(rendered.samples, 0);
+    const source = ctx.createBufferSource();
+    source.buffer = buffer;
     const output = ctx.createGain();
+    source.connect(output);
     output.connect(ctx.destination);
-    const startTime = ctx.currentTime + LOOKAHEAD_SECONDS;
-    const sources = buildGraph(ctx, patch, noiseBuffer, startTime, startTime + patch.duration, output);
-    const voice = { sources, output };
+    source.start(ctx.currentTime + LOOKAHEAD_SECONDS);
+    const voice = { source, output };
     this.#voice = voice;
-    sources[0]?.addEventListener('ended', () => {
+    source.addEventListener('ended', () => {
       output.disconnect();
       if (this.#voice !== voice) return;
       this.#voice = null;
@@ -75,8 +103,8 @@ export class LivePlayer {
     const fadeStart = this.#ctx.currentTime + LOOKAHEAD_SECONDS;
     voice.output.gain.setValueAtTime(1, fadeStart);
     voice.output.gain.linearRampToValueAtTime(0, fadeStart + FADE_SECONDS);
-    // The fade node is already silent past the planned end, so stopping later than that is harmless.
-    for (const source of voice.sources) source.stop(fadeStart + FADE_SECONDS);
+    // The fade node is already silent past the sound's end, so stopping later than that is harmless.
+    voice.source.stop(fadeStart + FADE_SECONDS);
   }
 
   #context(): AudioContext {
