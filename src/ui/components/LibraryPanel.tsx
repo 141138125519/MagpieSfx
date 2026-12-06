@@ -1,4 +1,5 @@
 import { historyLabel, type HistoryEntry } from '../../storage/history';
+import { SummaryTip } from './HelpIcon';
 
 interface Props {
   history: readonly HistoryEntry[];
@@ -27,8 +28,9 @@ export function LibraryPanel({ history, onLoadDefault, onLoadHistory }: Props) {
         </ul>
       </details>
       <details class="library-group" id="history-group" open>
-        <summary>
+        <summary class="tip-host" aria-describedby="history-help">
           <h3 id="history-heading">History</h3>
+          <SummaryTip id="history-help" help="History lasts until you close the tab, and keeps the last 20 sounds." />
         </summary>
         {history.length === 0 ? (
           <p class="help">Sounds you play or export appear here.</p>
@@ -43,7 +45,6 @@ export function LibraryPanel({ history, onLoadDefault, onLoadHistory }: Props) {
             ))}
           </ul>
         )}
-        <p class="help">History lasts until you close the tab, and keeps the last 20 sounds.</p>
       </details>
     </aside>
   );

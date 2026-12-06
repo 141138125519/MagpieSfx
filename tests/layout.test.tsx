@@ -148,17 +148,87 @@ it('has no axe violations with Presets and History collapsed', async () => {
   await axeCheck();
 });
 
-it("shows Export's help texts as tooltips, still linked as descriptions (D-59)", () => {
-  const exportSection = screen.getByRole('region', { name: 'Export' });
-  expect(exportSection.classList.contains('tips')).toBe(true);
-  for (const id of ['duration', 'sample-rate', 'bit-depth', 'file-name']) {
+it("shows every field's help text as a tooltip, still linked as its description (D-59)", () => {
+  const main = screen.getByRole('main');
+  expect(main.closest('.tips')).toBeTruthy();
+  const ids = ['duration', 'sample-rate', 'bit-depth', 'file-name', 'osc-1-waveform', 'osc-1-frequency', 'noise-type', 'noise-gain', 'auto-play', 'filter-on'];
+  for (const id of ids) {
     const help = document.getElementById(`${id}-help`)!;
     expect(help.parentElement?.classList.contains('field')).toBe(true);
-    expect(exportSection.contains(help)).toBe(true);
+    expect(main.contains(help)).toBe(true);
     expect(document.getElementById(id)!.getAttribute('aria-describedby')).toContain(`${id}-help`);
   }
-  // Only Export: other fields keep their help text in view.
-  expect(document.getElementById('osc-1-frequency-help')!.closest('.tips')).toBeNull();
+});
+
+it('shows the help for buttons as tooltips, each beside an "i" icon and linked as a description (D-60)', () => {
+  const buttons: [string, string][] = [
+    ['load-patch', 'load-patch-help'],
+    ['save-patch', 'save-patch-help'],
+    ['play', 'play-help'],
+    ['randomise', 'randomise-help'],
+    ['add-oscillator', 'add-oscillator-help'],
+    ['add-lfo', 'add-modulator-help'],
+    ['add-envelope', 'add-modulator-help'],
+    ['add-effect', 'add-effect-help'],
+  ];
+  for (const [button, help] of buttons) {
+    const host = document.getElementById(button)!.closest('.tip-host')!;
+    expect(host, button).toBeTruthy();
+    expect(document.getElementById(button)!.getAttribute('aria-describedby')).toBe(help);
+    expect(host.querySelector(':scope > .help')?.id).toBe(help);
+    expect(host.querySelector(':scope > .tip-icon')?.getAttribute('aria-hidden')).toBe('true');
+  }
+  // Near the right edge, so they open leftwards.
+  expect(document.getElementById('save-patch')!.closest('.tip-end')).toBeTruthy();
+  // Shown only as a tooltip now: no help text sits loose on the page.
+  const loose = [...document.querySelectorAll('.page .help')].filter(
+    (h) => !h.parentElement!.matches('.tip-host, .field') && !h.classList.contains('visually-hidden'),
+  );
+  expect(loose.map((h) => h.textContent)).toEqual(['Sounds you play or export appear here.']);
+});
+
+it("shows panel introductions as tooltips in the summary, read as its description but not its name (D-60)", () => {
+  const summaries: [string, string, string][] = [
+    ['modulation-panel', 'modulation-help', 'Modulators change a setting while the sound plays.'],
+    ['effects-panel', 'effects-help', 'Effects change the whole sound, in order from the first to the last.'],
+    ['history-group', 'history-help', 'History lasts until you close the tab, and keeps the last 20 sounds.'],
+    ['diagnostics', 'diagnostics-help', 'Timings from this browser, to help measure delay and render speed. They stay on this device and are cleared when you reload the page.'],
+  ];
+  for (const [details, help, text] of summaries) {
+    const summary = document.getElementById(details)!.querySelector('summary')!;
+    expect(summary.classList.contains('tip-host')).toBe(true);
+    expect(summary.getAttribute('aria-describedby')).toBe(help);
+    const tip = document.getElementById(help)!;
+    expect(tip.parentElement).toBe(summary);
+    expect(tip.textContent).toBe(text);
+    expect(tip.getAttribute('aria-hidden')).toBe('true');
+  }
+  // No tooltip on a panel without an introduction.
+  expect(document.getElementById('oscillators-panel')!.querySelector('summary')!.getAttribute('aria-describedby')).toBeNull();
+});
+
+it("doesn't toggle a panel when its icon or tooltip is clicked", async () => {
+  const panel = document.getElementById('modulation-panel') as HTMLDetailsElement;
+  const summary = panel.querySelector('summary')!;
+  for (const el of [summary.querySelector('.tip-icon')!, document.getElementById('modulation-help')!]) {
+    const click = new MouseEvent('click', { bubbles: true, cancelable: true });
+    el.dispatchEvent(click);
+    expect(click.defaultPrevented).toBe(true);
+  }
+});
+
+it('hides a button tooltip with Escape', () => {
+  const play = document.getElementById('play')!;
+  fireEvent.keyDown(play, { key: 'Escape' });
+  expect(play.closest('.tip-host')!.classList.contains('tip-dismissed')).toBe(true);
+  fireEvent.focusOut(play, { relatedTarget: document.getElementById('randomise') });
+  expect(play.closest('.tip-host')!.classList.contains('tip-dismissed')).toBe(false);
+});
+
+it('hides a tooltip with Escape in a Sound design field too', () => {
+  const box = document.getElementById('osc-1-frequency')!;
+  fireEvent.keyDown(box, { key: 'Escape' });
+  expect(box.closest('.field')!.classList.contains('tip-dismissed')).toBe(true);
 });
 
 it('hides a tooltip with Escape until focus or the pointer leaves its field', () => {
@@ -184,4 +254,19 @@ it('restores the last value as well when Escape is pressed in Duration', () => {
   act(() => void fireEvent.keyDown(box, { key: 'Escape' }));
   expect(box.value).toBe('0.50');
   expect(box.closest('.field')!.classList.contains('tip-dismissed')).toBe(true);
+});
+
+it('gives every field with a tooltip an "i" icon, hidden from screen readers and out of the Tab order', () => {
+  const fields = [...document.querySelectorAll('main .field')].filter((f) => f.querySelector(':scope > .help'));
+  expect(fields.length).toBeGreaterThan(10);
+  for (const field of fields) {
+    const icon = field.querySelector(':scope > .tip-icon');
+    expect(icon, field.querySelector('.help')!.id).toBeTruthy();
+    expect(icon!.getAttribute('aria-hidden')).toBe('true');
+    expect(icon!.getAttribute('tabindex')).toBeNull();
+    // Not inside the label, so it isn't part of the field's name and pointing at it doesn't toggle a checkbox.
+    expect(icon!.closest('label')).toBeNull();
+  }
+  expect(screen.getByRole('checkbox', { name: 'Auto-play' })).toBeTruthy();
+  expect(screen.getByRole('textbox', { name: 'File name' })).toBeTruthy();
 });

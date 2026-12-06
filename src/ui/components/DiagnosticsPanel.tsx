@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { formatMs, oneDecimal, type Diagnostics } from '../../diagnostics/diagnostics';
+import { SummaryTip } from './HelpIcon';
 
 interface Props {
   diagnostics: Diagnostics;
@@ -74,13 +75,13 @@ export function DiagnosticsPanel({ diagnostics, json, announce, onToggle }: Prop
 
   return (
     <details class="panel diagnostics" id="diagnostics" onToggle={(e) => onToggle(e.currentTarget.open)}>
-      <summary>
+      <summary class="tip-host" aria-describedby="diagnostics-help">
         <h2 id="diagnostics-heading">Diagnostics</h2>
+        <SummaryTip
+          id="diagnostics-help"
+          help="Timings from this browser, to help measure delay and render speed. They stay on this device and are cleared when you reload the page."
+        />
       </summary>
-      <p class="help">
-        Timings from this browser, to help measure delay and render speed. They stay on this device and are cleared when you
-        reload the page.
-      </p>
       <table aria-labelledby="diagnostics-heading">
         <tbody>
           {rows.map(([name, value]) => (

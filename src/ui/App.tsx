@@ -19,6 +19,7 @@ import { Waveform } from './components/Waveform';
 import { focusField } from './focus';
 import { roundDuration } from './numbers';
 import { effectField, effectFields, fixCount, modulatorField, oscillatorField, pageErrors, type Store } from './store';
+import { ButtonTip, HelpIcon } from './components/HelpIcon';
 
 const { duration: DUR } = LIMITS;
 
@@ -81,15 +82,15 @@ export function App({ store }: { store: Store }) {
   const [diagnosticsOpen, setDiagnosticsOpen] = useState(false);
 
   /**
-   * Export's help texts show as tooltips on hover or focus (D-59). Escape
+   * Help texts show as tooltips from their "i" icon or on focus (D-59, D-60). Escape
    * hides the open one, as WCAG 1.4.13 asks, until the pointer or focus leaves its field.
    */
   function hideTipOnEscape(event: KeyboardEvent) {
-    if (event.key === 'Escape') (event.target as HTMLElement).closest('.field')?.classList.add('tip-dismissed');
+    if (event.key === 'Escape') (event.target as HTMLElement).closest('.field, .tip-host')?.classList.add('tip-dismissed');
   }
 
   function showTipAgain(event: FocusEvent | MouseEvent) {
-    const field = (event.target as HTMLElement).closest('.field');
+    const field = (event.target as HTMLElement).closest('.field, .tip-host');
     const next = event.relatedTarget as Node | null;
     if (field && !(next && field.contains(next))) field.classList.remove('tip-dismissed');
   }
@@ -124,7 +125,7 @@ export function App({ store }: { store: Store }) {
   }
 
   return (
-    <div class="page">
+    <div class="page tips" onKeyDown={hideTipOnEscape} onFocusOut={showTipAgain} onMouseOut={showTipAgain}>
       <header class="app-header">
         <h1>MagpieSfx</h1>
         <div class="header-actions">
@@ -171,27 +172,25 @@ export function App({ store }: { store: Store }) {
           <h2 id="preview-heading">Preview</h2>
           <Waveform display={state.display} stale={blocked} />
           <div class="button-row">
-            <button
-              id="play"
-              type="button"
-              class="primary"
-              aria-disabled={blocked && !playing ? 'true' : undefined}
-              aria-describedby="play-help"
-              aria-keyshortcuts="Control+Enter Meta+Enter"
-              onClick={onTogglePlay}
-            >
-              {playing ? 'Stop' : 'Play'}
-            </button>
-            <button id="randomise" type="button" class="secondary" aria-describedby="randomise-help" onClick={() => store.randomise()}>
-              Randomise
-            </button>
+            <ButtonTip id="play-help" help="Or press Ctrl+Enter (Cmd+Enter on a Mac) anywhere on the page.">
+              <button
+                id="play"
+                type="button"
+                class="primary"
+                aria-disabled={blocked && !playing ? 'true' : undefined}
+                aria-describedby="play-help"
+                aria-keyshortcuts="Control+Enter Meta+Enter"
+                onClick={onTogglePlay}
+              >
+                {playing ? 'Stop' : 'Play'}
+              </button>
+            </ButtonTip>
+            <ButtonTip id="randomise-help" help="Makes a new random sound effect.">
+              <button id="randomise" type="button" class="secondary" aria-describedby="randomise-help" onClick={() => store.randomise()}>
+                Randomise
+              </button>
+            </ButtonTip>
           </div>
-          <p id="play-help" class="help">
-            Or press Ctrl+Enter (Cmd+Enter on a Mac) anywhere on the page.
-          </p>
-          <p id="randomise-help" class="help">
-            Makes a new random sound effect.
-          </p>
           <div class="field">
             <label class="check">
               <input
@@ -203,19 +202,14 @@ export function App({ store }: { store: Store }) {
               />
               Auto-play
             </label>
+            <HelpIcon />
             <p id="auto-play-help" class="help">
               Plays the sound each time you change a setting.
             </p>
           </div>
         </section>
 
-        <section
-          class="panel export tips"
-          aria-labelledby="export-heading"
-          onKeyDown={hideTipOnEscape}
-          onFocusOut={showTipAgain}
-          onMouseOut={showTipAgain}
-        >
+        <section class="panel export" aria-labelledby="export-heading">
           <h2 id="export-heading">Export</h2>
           <NumberField
             key={`duration-${revision}`}
@@ -254,6 +248,7 @@ export function App({ store }: { store: Store }) {
           <p>Format: WAV, mono</p>
           <div class="field">
             <label for="file-name">File name</label>
+            <HelpIcon />
             <input
               id="file-name"
               type="text"
@@ -299,19 +294,25 @@ export function App({ store }: { store: Store }) {
                   />
                 );
               })}
-              <button
-                id="add-oscillator"
-                type="button"
-                aria-disabled={patch.oscillators.length >= MAX_OSCILLATORS ? 'true' : undefined}
-                aria-describedby="add-oscillator-help"
-                onClick={() => focusWaveform(store.addOscillator())}
+              <ButtonTip
+                id="add-oscillator-help"
+                help={
+                  <>
+                    Mix up to {MAX_OSCILLATORS} oscillators in one sound.
+                    {patch.oscillators.length >= MAX_OSCILLATORS && ' Remove one to add another.'}
+                  </>
+                }
               >
-                Add oscillator
-              </button>
-              <p id="add-oscillator-help" class="help">
-                Mix up to {MAX_OSCILLATORS} oscillators in one sound.
-                {patch.oscillators.length >= MAX_OSCILLATORS && ' Remove one to add another.'}
-              </p>
+                <button
+                  id="add-oscillator"
+                  type="button"
+                  aria-disabled={patch.oscillators.length >= MAX_OSCILLATORS ? 'true' : undefined}
+                  aria-describedby="add-oscillator-help"
+                  onClick={() => focusWaveform(store.addOscillator())}
+                >
+                  Add oscillator
+                </button>
+              </ButtonTip>
             </Panel>
 
             <NoisePanel

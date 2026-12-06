@@ -525,19 +525,70 @@ fieldset.plain {
   }
 }
 
-/* Export's help texts are tooltips, shown on hover or focus (D-59). They stay
-   while the pointer is over them, and Escape hides them (WCAG 1.4.13). */
-.tips .field {
+/* Help texts are tooltips (D-59, D-60). Pointing at the "i" icon shows the
+   tooltip beside it, and it stays while the pointer is over it. Keyboard focus
+   shows it below the field, button or heading, where it ignores the pointer
+   so it never blocks anything. Escape hides it (WCAG 1.4.13). A host is a
+   field, a button wrapper (.button-tip) or a panel's summary. */
+.tips :is(.field, .tip-host) {
   position: relative;
 }
 
-.tips .field > .help {
+.tips .field > label:not(.check) {
+  display: inline-block;
+}
+
+.tips .field > select,
+.tips .field > input[type='text'] {
+  display: block;
+}
+
+.button-tip {
+  display: inline-flex;
+  align-items: center;
+}
+
+.button-row .button-tip > button {
+  margin-top: 0;
+}
+
+.button-row:has(> .button-tip > .primary, > .button-tip > .secondary) {
+  margin-top: 0.75rem;
+}
+
+.tip-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 1.2rem;
+  height: 1.2rem;
+  margin-left: 0.35rem;
+  border: 1px solid var(--muted);
+  border-radius: 50%;
+  color: var(--muted);
+  font-family: Georgia, serif;
+  font-size: 0.8rem;
+  font-style: italic;
+  font-weight: 700;
+  line-height: 1;
+  vertical-align: middle;
+  cursor: help;
+  user-select: none;
+}
+
+.tip-icon:hover {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+.tips :is(.field, .tip-host) > .help {
   display: none;
   position: absolute;
   top: 100%;
   left: 0;
   z-index: 10;
   width: max-content;
+  min-width: 12rem;
   max-width: 18rem;
   margin: 0;
   padding: 0.4rem 0.6rem;
@@ -545,14 +596,44 @@ fieldset.plain {
   border-radius: 6px;
   background: var(--panel);
   color: var(--text);
+  font-size: 0.9rem;
+  font-weight: 400;
+  text-align: left;
+  white-space: normal;
   box-shadow: 0 4px 12px rgb(0 0 0 / 25%);
+  pointer-events: none;
+  cursor: auto;
 }
 
-.tips .field:hover > .help,
-.tips .field:focus-within > .help {
+.tips .tip-end > .help {
+  right: 0;
+  left: auto;
+}
+
+.tips .field:has(:focus-visible) > .help,
+.tips .tip-host:focus-visible > .help,
+.tips .tip-host:has(> :focus-visible, > .button-row > :focus-visible) > .help {
   display: block;
 }
 
-.tips .field.tip-dismissed > .help {
-  display: none;
+/* Touching the icon, so the pointer can move onto it. */
+.tips :is(.field, .tip-host):has(> .tip-icon:hover) > .help,
+.tips :is(.field, .tip-host) > .help:hover {
+  display: block;
+  pointer-events: auto;
+}
+
+.tips .field:has(> .tip-icon:hover) > .help,
+.tips .field > .help:hover {
+  top: 1.3rem;
+}
+
+.tips .tip-host:has(> .tip-icon:hover) > .help,
+.tips .tip-host > .help:hover {
+  top: calc(50% + 0.5rem);
+}
+
+/* Escape wins over every way of showing a tooltip. */
+.tips :is(.field, .tip-host).tip-dismissed > .help {
+  display: none !important;
 }

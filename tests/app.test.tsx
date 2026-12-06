@@ -304,7 +304,7 @@ describe('waveform', () => {
 describe('Randomise', () => {
   it('sits beside Play, keeps focus, and replaces the cards', async () => {
     const button = screen.getByRole('button', { name: 'Randomise' });
-    expect(button.parentElement).toBe(screen.getByRole('button', { name: 'Play' }).parentElement);
+    expect(button.closest('.button-row')).toBe(screen.getByRole('button', { name: 'Play' }).closest('.button-row'));
     expect(button.getAttribute('aria-describedby')).toBe('randomise-help');
     button.focus();
     type('osc-1-frequency', 'abc');
@@ -413,7 +413,7 @@ describe('Load patch', () => {
 
   it('sits next to Save patch, with a hidden file input that it opens', async () => {
     const button = screen.getByRole('button', { name: 'Load patch' });
-    expect(button.parentElement).toBe(screen.getByRole('button', { name: 'Save patch' }).parentElement);
+    expect(button.closest('.header-actions')).toBe(screen.getByRole('button', { name: 'Save patch' }).closest('.header-actions'));
     expect(button.getAttribute('aria-describedby')).toBe('load-patch-help');
     const input = box('load-patch-input');
     expect(input.type).toBe('file');

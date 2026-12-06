@@ -6,6 +6,7 @@ import type { FieldName } from '../store';
 import { NumberField } from './NumberField';
 import { Panel } from './Panel';
 import { SelectField } from './SelectField';
+import { HelpIcon } from './HelpIcon';
 
 type Filter = NonNullable<Patch['filter']>;
 
@@ -61,6 +62,7 @@ export function FilterPanel({ filter, sampleRate, errors, onEnabled, onChange, o
             />
             Use filter
           </label>
+          <HelpIcon />
           <p id="filter-on-help" class="help">
             Shapes the tone by cutting some sounds and keeping others.
           </p>
