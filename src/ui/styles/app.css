@@ -445,6 +445,20 @@ footer {
   margin: 0;
 }
 
+/* Library, Preview and Export share one height, set by Preview and Export.
+   The Library doesn't add to it: a long History scrolls inside the box. */
+.layout > .library,
+.layout > .preview,
+.layout > .export {
+  align-self: stretch;
+}
+
+.layout > .library {
+  height: 0;
+  min-height: 100%;
+  overflow-y: auto;
+}
+
 .layout > section[aria-label='Messages'] .banner:last-child {
   margin-bottom: 0;
 }
@@ -498,6 +512,12 @@ fieldset.plain {
   .layout,
   .sound-design {
     grid-template-columns: minmax(0, 1fr);
+  }
+
+  .layout > .library {
+    height: auto;
+    min-height: 0;
+    overflow-y: visible;
   }
 
   #diagnostics-toggle {
