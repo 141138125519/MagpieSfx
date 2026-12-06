@@ -4,6 +4,7 @@ import { EFFECT_TYPES, type EffectType, type Patch } from '../../core/types';
 import type { FieldName } from '../store';
 import { EFFECT_LABELS, EffectCard } from './EffectCard';
 import { SelectField } from './SelectField';
+import { Panel } from './Panel';
 
 const TYPE_HELP: Record<EffectType, string> = {
   distortion: 'Distortion makes the sound rough and buzzy.',
@@ -26,8 +27,7 @@ export function EffectsPanel({ patch, effectIds, errors, onAdd, onChange, onErro
   const [type, setType] = useState<EffectType>('distortion');
   const full = patch.effects.length >= MAX_EFFECTS;
   return (
-    <section class="panel" aria-labelledby="effects-heading">
-      <h2 id="effects-heading">Effects</h2>
+    <Panel id="effects" title="Effects">
       <p class="help">Effects change the whole sound, in order from the first to the last.</p>
       {patch.effects.map((effect, index) => {
         const id = effectIds[index]!;
@@ -67,6 +67,6 @@ export function EffectsPanel({ patch, effectIds, errors, onAdd, onChange, onErro
       <p id="add-effect-help" class="help">
         Use up to {MAX_EFFECTS} effects in one sound.{full && ' Remove one to add another.'}
       </p>
-    </section>
+    </Panel>
   );
 }

@@ -326,11 +326,9 @@ describe('Randomise', () => {
 describe('Library', () => {
   const historyButtons = () => screen.queryAllByRole('button', { name: /^Default · \d\d:\d\d:\d\d$/ });
 
-  it('sits between Length and Preview, with an empty History', () => {
-    const library = screen.getByRole('region', { name: 'Library' });
-    const length = screen.getByRole('region', { name: 'Length' });
+  it('is the left column before Preview, with an empty History', () => {
+    const library = screen.getByRole('complementary', { name: 'Library' });
     const preview = screen.getByRole('region', { name: 'Preview' });
-    expect(length.compareDocumentPosition(library) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(library.compareDocumentPosition(preview) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(screen.getByRole('heading', { name: 'Presets', level: 3 })).toBeTruthy();
     expect(screen.getByRole('list', { name: 'Presets' })).toBeTruthy();
@@ -383,11 +381,10 @@ describe('Library', () => {
 });
 
 describe('Save patch', () => {
-  it('sits in the Library under Patch files, and focuses an invalid field instead of saving', async () => {
-    const library = screen.getByRole('region', { name: 'Library' });
+  it('sits in the header, and focuses an invalid field instead of saving', async () => {
     const button = screen.getByRole('button', { name: 'Save patch' });
-    expect(library.contains(button)).toBe(true);
-    expect(screen.getByRole('heading', { name: 'Patch files', level: 3 })).toBeTruthy();
+    expect(screen.getByRole('banner').contains(button)).toBe(true);
+    expect(screen.queryByRole('heading', { name: 'Patch files' })).toBeNull();
     expect(button.getAttribute('aria-describedby')).toBe('save-patch-help');
     type('duration', 'abc');
     await click('Save patch');
@@ -479,7 +476,7 @@ describe('Load patch', () => {
 
   it('explains Load patch, and has no axe violations with a file error showing', async () => {
     expect(document.getElementById('load-patch-help')!.textContent).toBe(
-      'Load patch opens a saved patch file. The current sound is added to History first.',
+      'Opens a saved patch file. The current sound is added to History first.',
     );
     vi.spyOn(console, 'error').mockImplementation(() => {});
     await choose('{oops');

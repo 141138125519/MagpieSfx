@@ -7,6 +7,8 @@ interface Props {
   json: () => string;
   /** Says something through the page's status region. */
   announce: (text: string) => void;
+  /** Called when the panel opens or closes, however that happened. */
+  onToggle: (open: boolean) => void;
 }
 
 export const COPIED = 'Diagnostics copied.';
@@ -16,10 +18,11 @@ const NOT_STARTED = 'Not started yet: press Play';
 
 /**
  * Timings and audio device details, to measure latency and render speed
- * (FR-15, BR-10, spec section 10). Closed until opened. Nothing here is a
+ * (FR-15, BR-10, spec section 10). Closed until opened, here or with the
+ * header's Diagnostics button. Nothing here is a
  * live region, so new numbers don't interrupt editing.
  */
-export function DiagnosticsPanel({ diagnostics, json, announce }: Props) {
+export function DiagnosticsPanel({ diagnostics, json, announce, onToggle }: Props) {
   const { lastRender, lastExport, lastPlay, liveContext, recent } = diagnostics;
   const [fallback, setFallback] = useState<string | null>(null);
   const fallbackBox = useRef<HTMLTextAreaElement>(null);
@@ -70,7 +73,7 @@ export function DiagnosticsPanel({ diagnostics, json, announce }: Props) {
   ];
 
   return (
-    <details class="panel diagnostics" id="diagnostics">
+    <details class="panel diagnostics" id="diagnostics" onToggle={(e) => onToggle(e.currentTarget.open)}>
       <summary>
         <h2 id="diagnostics-heading">Diagnostics</h2>
       </summary>

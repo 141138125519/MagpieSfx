@@ -40,7 +40,7 @@ body {
 }
 
 .page {
-  max-width: 640px;
+  max-width: 1400px;
   margin: 0 auto;
   padding: 1.5rem 1rem;
 }
@@ -364,13 +364,6 @@ footer {
   color: var(--muted);
 }
 
-.diagnostics summary {
-  cursor: pointer;
-}
-
-.diagnostics summary h2 {
-  display: inline;
-}
 
 .diagnostics table {
   margin-top: 0.5rem;
@@ -402,4 +395,102 @@ footer {
   border-radius: 4px;
   background: var(--bg);
   color: var(--text);
+}
+
+/* v1 layout (spec section 8.2). Below 1024 px it falls back to one column (BR-06). */
+.app-header {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem 1rem;
+  align-items: center;
+  margin-bottom: 1rem;
+}
+
+.app-header h1 {
+  margin: 0 auto 0 0;
+}
+
+.header-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+#diagnostics-toggle {
+  margin-left: 1.5rem;
+}
+
+.narrow-notice {
+  display: none;
+  flex-basis: 100%;
+  color: var(--warning);
+  font-weight: 600;
+}
+
+.layout {
+  display: grid;
+  grid-template-columns: 16rem minmax(0, 1fr) 20rem;
+  gap: 1rem;
+  align-items: start;
+}
+
+.layout > section[aria-label='Messages'],
+.sound-design,
+.layout > .diagnostics {
+  grid-column: 1 / -1;
+}
+
+.layout > .panel,
+.sound-column > .panel {
+  margin: 0;
+}
+
+.layout > section[aria-label='Messages'] .banner:last-child {
+  margin-bottom: 0;
+}
+
+.sound-design {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 1rem;
+  align-items: start;
+}
+
+.sound-column {
+  display: grid;
+  gap: 1rem;
+}
+
+details.panel > summary {
+  cursor: pointer;
+}
+
+details.panel > summary h2 {
+  display: inline;
+}
+
+details.panel[open] > summary {
+  margin-bottom: 0.25rem;
+}
+
+fieldset.plain {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+}
+
+@media (max-width: 1023px) {
+  .narrow-notice {
+    display: block;
+  }
+
+  .layout,
+  .sound-design {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  #diagnostics-toggle {
+    margin-left: 0;
+  }
 }

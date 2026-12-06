@@ -4,6 +4,7 @@ import type { Envelope, Lfo, Patch } from '../../core/types';
 import type { FieldName } from '../store';
 import { EnvelopeCard } from './EnvelopeCard';
 import { LfoCard } from './LfoCard';
+import { Panel } from './Panel';
 
 interface Props {
   patch: Patch;
@@ -25,8 +26,7 @@ export function ModulationPanel(props: Props) {
   const full = patch.modulation.length >= MAX_MODULATORS;
   const noTarget = targets.every((t) => envelopeTargets(patch.modulation).has(t));
   return (
-    <section class="panel" aria-labelledby="modulation-heading">
-      <h2 id="modulation-heading">Modulation</h2>
+    <Panel id="modulation" title="Modulation">
       <p class="help">Modulators change a setting while the sound plays.</p>
       {patch.modulation.map((modulator, index) => {
         const id = modulatorIds[index]!;
@@ -77,6 +77,6 @@ export function ModulationPanel(props: Props) {
         {full && ' Remove one to add another.'}
         {!full && noTarget && ' Every setting already has an envelope.'}
       </p>
-    </section>
+    </Panel>
   );
 }
