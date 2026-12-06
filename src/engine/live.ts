@@ -15,7 +15,7 @@ export class AudioBlockedError extends Error {
  * Changes are scheduled slightly ahead. The audio thread runs ahead of
  * `currentTime`, so a fade scheduled for "now" could be skipped and click.
  */
-const LOOKAHEAD_SECONDS = 0.03;
+export const LOOKAHEAD_SECONDS = 0.03;
 
 /** Some browsers leave resume() waiting for ever instead of rejecting it. */
 const RESUME_TIMEOUT_MS = 3000;
@@ -29,6 +29,13 @@ interface Voice {
 export interface RenderedSound {
   samples: Float32Array<ArrayBuffer>;
   sampleRate: number;
+}
+
+/** The audio device's details, for the Diagnostics panel. Latencies are in seconds. */
+export interface LiveInfo {
+  sampleRate: number;
+  baseLatency?: number;
+  outputLatency?: number;
 }
 
 /** What Play plays: the patch, and its sound once it has been rendered. */
@@ -49,12 +56,13 @@ export class LivePlayer {
   #token = 0;
 
   /**
-   * Replaces anything already playing. Resolves once the sound is scheduled.
+   * Replaces anything already playing. Resolves true once the sound is
+   * scheduled, or false if it was stopped or replaced first.
    * `onEnded` is called when it finishes by itself, not when it is stopped or replaced.
    * Audio is started before waiting for the sound, while the click still counts
    * as the user's. A sound that fails to render rejects with its own error.
    */
-  async play({ sound }: PlayRequest, onEnded: () => void): Promise<void> {
+  async play({ sound }: PlayRequest, onEnded: () => void): Promise<boolean> {
     this.stop();
     const token = this.#token;
     const ctx = this.#context();
@@ -62,19 +70,19 @@ export class LivePlayer {
       try {
         await resume(ctx);
       } catch (error) {
-        if (token !== this.#token) return; // Stopped while waiting, so there is nothing to report.
+        if (token !== this.#token) return false; // Stopped while waiting, so there is nothing to report.
         throw error;
       }
     }
-    if (token !== this.#token) return;
+    if (token !== this.#token) return false;
     let rendered: RenderedSound;
     try {
       rendered = await sound;
     } catch (error) {
-      if (token !== this.#token) return;
+      if (token !== this.#token) return false;
       throw error;
     }
-    if (token !== this.#token) return;
+    if (token !== this.#token) return false;
 
     const buffer = ctx.createBuffer(1, rendered.samples.length, rendered.sampleRate);
     buffer.copyToChannel(rendered.samples, 0);
@@ -92,6 +100,16 @@ export class LivePlayer {
       this.#voice = null;
       onEnded();
     });
+    return true;
+  }
+
+  /** The audio device's sample rate and latencies, or null before Play first starts audio. */
+  info(): LiveInfo | null {
+    const ctx = this.#ctx;
+    if (!ctx) return null;
+    // Older browsers lack one or both latencies.
+    const { baseLatency, outputLatency } = ctx as Partial<Pick<AudioContext, 'baseLatency' | 'outputLatency'>>;
+    return { sampleRate: ctx.sampleRate, baseLatency, outputLatency };
   }
 
   /** Fades out quickly, because cutting a sound off dead makes a click. */

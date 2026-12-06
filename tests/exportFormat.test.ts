@@ -24,7 +24,7 @@ function setup() {
     stop: vi.fn(),
   };
   const render = vi.fn<(patch: Patch) => Promise<RenderResult>>(() =>
-    Promise.resolve({ samples: SAMPLES, peak: 0.5, renderMs: 0 }),
+    Promise.resolve({ samples: SAMPLES, peak: 0.5, renderMs: 0, buildMs: 0, audioSeconds: 0 }),
   );
   return { player, render, sounds, store: createStore(player, render) };
 }

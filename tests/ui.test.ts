@@ -70,7 +70,7 @@ describe('export action', () => {
   beforeEach(() => {
     vi.useFakeTimers();
     vi.spyOn(console, 'error').mockImplementation(() => {});
-    render.mockReset().mockResolvedValue({ samples: new Float32Array(22050), peak: 0.8, renderMs: 1 });
+    render.mockReset().mockResolvedValue({ samples: new Float32Array(22050), peak: 0.8, renderMs: 1, buildMs: 0, audioSeconds: 0 });
     save.mockReset().mockImplementation(() => {});
   });
   afterEach(() => vi.useRealTimers());
@@ -126,7 +126,7 @@ describe('export action', () => {
   });
 
   it('warns about silence but still exports', async () => {
-    render.mockResolvedValue({ samples: new Float32Array(10), peak: 0, renderMs: 1 });
+    render.mockResolvedValue({ samples: new Float32Array(10), peak: 0, renderMs: 1, buildMs: 0, audioSeconds: 0 });
     const store = createStore();
     await store.exportWav();
     expect(codes(store)).toEqual(['I-EXPORTED', 'W-SILENT']);
@@ -134,7 +134,7 @@ describe('export action', () => {
   });
 
   it('warns about clipping but still exports', async () => {
-    render.mockResolvedValue({ samples: new Float32Array([2]), peak: 2, renderMs: 1 });
+    render.mockResolvedValue({ samples: new Float32Array([2]), peak: 2, renderMs: 1, buildMs: 0, audioSeconds: 0 });
     const store = createStore();
     await store.exportWav();
     expect(codes(store)).toEqual(['I-EXPORTED', 'W-CLIPPING']);
