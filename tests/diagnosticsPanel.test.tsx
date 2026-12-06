@@ -29,11 +29,10 @@ const panel = () => document.getElementById('diagnostics') as HTMLDetailsElement
 const row = (name: string) => within(panel()).getByRole('rowheader', { name }).nextElementSibling?.textContent;
 const status = () => document.querySelector('[role="status"]')?.textContent;
 
-it('is closed at first, and comes after Export at the end of the page', () => {
+it('is closed at first, and comes after Sound design at the end of the page', () => {
   expect(panel().open).toBe(false);
   expect(panel().querySelector('summary h2')?.textContent).toBe('Diagnostics');
-  const exportSection = document.getElementById('export-heading')!.closest('section')!;
-  expect(exportSection.nextElementSibling).toBe(panel());
+  expect(screen.getByRole('region', { name: 'Sound design' }).nextElementSibling).toBe(panel());
   expect(panel().closest('main')).toBeTruthy();
   expect(panel().querySelector('[role="status"], [role="alert"], [aria-live]')).toBeNull();
 });

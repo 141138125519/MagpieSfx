@@ -4,6 +4,8 @@ import type { Envelope, Lfo, Patch } from '../../core/types';
 import type { FieldName } from '../store';
 import { EnvelopeCard } from './EnvelopeCard';
 import { LfoCard } from './LfoCard';
+import { TabPanel } from './SoundDesign';
+import { ButtonTip } from './HelpIcon';
 
 interface Props {
   patch: Patch;
@@ -25,9 +27,7 @@ export function ModulationPanel(props: Props) {
   const full = patch.modulation.length >= MAX_MODULATORS;
   const noTarget = targets.every((t) => envelopeTargets(patch.modulation).has(t));
   return (
-    <section class="panel" aria-labelledby="modulation-heading">
-      <h2 id="modulation-heading">Modulation</h2>
-      <p class="help">Modulators change a setting while the sound plays.</p>
+    <TabPanel id="modulation">
       {patch.modulation.map((modulator, index) => {
         const id = modulatorIds[index]!;
         const common = {
@@ -51,32 +51,38 @@ export function ModulationPanel(props: Props) {
           />
         );
       })}
-      <div class="button-row">
-        <button
-          id="add-lfo"
-          type="button"
-          aria-disabled={full ? 'true' : undefined}
-          aria-describedby="add-modulator-help"
-          onClick={onAddLfo}
-        >
-          Add LFO
-        </button>
-        <button
-          id="add-envelope"
-          type="button"
-          aria-disabled={full || noTarget ? 'true' : undefined}
-          aria-describedby="add-modulator-help"
-          onClick={onAddEnvelope}
-        >
-          Add envelope
-        </button>
-      </div>
-      <p id="add-modulator-help" class="help">
-        An LFO makes a setting wobble, for vibrato or tremolo. An envelope shapes it over the sound, for a fade or a
-        falling pitch. Use up to {MAX_MODULATORS} modulators in one sound.
-        {full && ' Remove one to add another.'}
-        {!full && noTarget && ' Every setting already has an envelope.'}
-      </p>
-    </section>
+      <ButtonTip
+        id="add-modulator-help"
+        help={
+          <>
+            An LFO makes a setting wobble, for vibrato or tremolo. An envelope shapes it over the sound, for a fade or a
+            falling pitch. Use up to {MAX_MODULATORS} modulators in one sound.
+            {full && ' Remove one to add another.'}
+            {!full && noTarget && ' Every setting already has an envelope.'}
+          </>
+        }
+      >
+        <div class="button-row">
+          <button
+            id="add-lfo"
+            type="button"
+            aria-disabled={full ? 'true' : undefined}
+            aria-describedby="add-modulator-help"
+            onClick={onAddLfo}
+          >
+            Add LFO
+          </button>
+          <button
+            id="add-envelope"
+            type="button"
+            aria-disabled={full || noTarget ? 'true' : undefined}
+            aria-describedby="add-modulator-help"
+            onClick={onAddEnvelope}
+          >
+            Add envelope
+          </button>
+        </div>
+      </ButtonTip>
+    </TabPanel>
   );
 }

@@ -4,6 +4,8 @@ import { EFFECT_TYPES, type EffectType, type Patch } from '../../core/types';
 import type { FieldName } from '../store';
 import { EFFECT_LABELS, EffectCard } from './EffectCard';
 import { SelectField } from './SelectField';
+import { TabPanel } from './SoundDesign';
+import { ButtonTip } from './HelpIcon';
 
 const TYPE_HELP: Record<EffectType, string> = {
   distortion: 'Distortion makes the sound rough and buzzy.',
@@ -26,9 +28,7 @@ export function EffectsPanel({ patch, effectIds, errors, onAdd, onChange, onErro
   const [type, setType] = useState<EffectType>('distortion');
   const full = patch.effects.length >= MAX_EFFECTS;
   return (
-    <section class="panel" aria-labelledby="effects-heading">
-      <h2 id="effects-heading">Effects</h2>
-      <p class="help">Effects change the whole sound, in order from the first to the last.</p>
+    <TabPanel id="effects">
       {patch.effects.map((effect, index) => {
         const id = effectIds[index]!;
         return (
@@ -55,18 +55,17 @@ export function EffectsPanel({ patch, effectIds, errors, onAdd, onChange, onErro
         optionLabels={EFFECT_LABELS}
         onChange={setType}
       />
-      <button
-        id="add-effect"
-        type="button"
-        aria-disabled={full ? 'true' : undefined}
-        aria-describedby="add-effect-help"
-        onClick={() => onAdd(type)}
-      >
-        Add effect
-      </button>
-      <p id="add-effect-help" class="help">
-        Use up to {MAX_EFFECTS} effects in one sound.{full && ' Remove one to add another.'}
-      </p>
-    </section>
+      <ButtonTip id="add-effect-help" help={<>Use up to {MAX_EFFECTS} effects in one sound.{full && ' Remove one to add another.'}</>}>
+        <button
+          id="add-effect"
+          type="button"
+          aria-disabled={full ? 'true' : undefined}
+          aria-describedby="add-effect-help"
+          onClick={() => onAdd(type)}
+        >
+          Add effect
+        </button>
+      </ButtonTip>
+    </TabPanel>
   );
 }

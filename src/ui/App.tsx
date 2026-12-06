@@ -6,7 +6,9 @@ import { MessageArea } from './components/MessageArea';
 import { DiagnosticsPanel } from './components/DiagnosticsPanel';
 import { EffectsPanel } from './components/EffectsPanel';
 import { FilterPanel } from './components/FilterPanel';
-import { LibraryPanel, LOAD_PATCH_INPUT } from './components/LibraryPanel';
+import { LibraryPanel } from './components/LibraryPanel';
+import { LOAD_PATCH_INPUT, PatchFileButtons } from './components/PatchFileButtons';
+import { SoundDesign, TabPanel } from './components/SoundDesign';
 import { ModulationPanel } from './components/ModulationPanel';
 import { NoisePanel } from './components/NoisePanel';
 import { NumberField } from './components/NumberField';
@@ -14,10 +16,15 @@ import { OscillatorCard } from './components/OscillatorCard';
 import { SelectField } from './components/SelectField';
 import { ProblemsDialog } from './components/ProblemsDialog';
 import { Waveform } from './components/Waveform';
+import { focusField } from './focus';
 import { roundDuration } from './numbers';
 import { effectField, effectFields, fixCount, modulatorField, oscillatorField, pageErrors, type Store } from './store';
+import { ButtonTip, HelpIcon } from './components/HelpIcon';
 
 const { duration: DUR } = LIMITS;
+
+/** Shown below 1024 px wide (BR-06, spec section 8). */
+export const NARROW_NOTICE = 'MagpieSfx is designed for desktop screens. It works at this width, but some panels are cramped.';
 
 /** The lists' labels, with short hints (D-47). */
 const SAMPLE_RATE_LABELS: Record<`${SampleRate}`, string> = {
@@ -53,12 +60,12 @@ export function App({ store }: { store: Store }) {
 
   async function onExport() {
     const invalid = await store.exportWav();
-    if (invalid) document.getElementById(invalid)?.focus();
+    if (invalid) focusField(invalid);
   }
 
   function onTogglePlay() {
     const invalid = store.togglePlay();
-    if (invalid) document.getElementById(invalid)?.focus();
+    if (invalid) focusField(invalid);
   }
 
   useEffect(() => {
@@ -72,11 +79,39 @@ export function App({ store }: { store: Store }) {
     return () => document.removeEventListener('keydown', onKeyDown);
   }, [store]);
 
+  const [diagnosticsOpen, setDiagnosticsOpen] = useState(false);
+
+  /**
+   * Help texts show as tooltips from their "i" icon or on focus (D-59, D-60). Escape
+   * hides the open one, as WCAG 1.4.13 asks, until the pointer or focus leaves its field.
+   */
+  function hideTipOnEscape(event: KeyboardEvent) {
+    if (event.key === 'Escape') (event.target as HTMLElement).closest('.field, .tip-host')?.classList.add('tip-dismissed');
+  }
+
+  function showTipAgain(event: FocusEvent | MouseEvent) {
+    const field = (event.target as HTMLElement).closest('.field, .tip-host');
+    const next = event.relatedTarget as Node | null;
+    if (field && !(next && field.contains(next))) field.classList.remove('tip-dismissed');
+  }
+
+  /** Opening goes to the panel; closing leaves focus on the button (D-53). */
+  function toggleDiagnostics() {
+    const panel = document.getElementById('diagnostics') as HTMLDetailsElement | null;
+    if (!panel) return;
+    const open = !panel.open;
+    panel.open = open;
+    setDiagnosticsOpen(open);
+    if (!open) return;
+    panel.scrollIntoView({ block: 'start' });
+    panel.querySelector('summary')?.focus({ preventScroll: true });
+  }
+
   // Focus has to wait until the new card is on the page, or the old one has gone.
   const pendingFocus = useRef<string | null>(null);
   useLayoutEffect(() => {
     if (pendingFocus.current === null) return;
-    document.getElementById(pendingFocus.current)?.focus();
+    focusField(pendingFocus.current);
     pendingFocus.current = null;
   }, [oscillatorIds, modulatorIds, effectIds, state.history]);
 
@@ -90,12 +125,31 @@ export function App({ store }: { store: Store }) {
   }
 
   return (
-    <div class="page">
-      <header>
+    <div class="page tips" onKeyDown={hideTipOnEscape} onFocusOut={showTipAgain} onMouseOut={showTipAgain}>
+      <header class="app-header">
         <h1>MagpieSfx</h1>
+        <div class="header-actions">
+          <PatchFileButtons
+            onSavePatch={() => {
+              const invalid = store.savePatch();
+              if (invalid) focusField(invalid);
+            }}
+            onLoadPatch={(file) => void store.loadPatchFile(file, () => document.getElementById(LOAD_PATCH_INPUT)?.click())}
+          />
+          <button
+            id="diagnostics-toggle"
+            type="button"
+            aria-expanded={diagnosticsOpen ? 'true' : 'false'}
+            aria-controls="diagnostics"
+            onClick={toggleDiagnostics}
+          >
+            Diagnostics
+          </button>
+        </div>
+        <p class="narrow-notice">{NARROW_NOTICE}</p>
       </header>
 
-      <main>
+      <main class="layout">
         <MessageArea
           banners={state.banners}
           announcement={state.announcement}
@@ -103,102 +157,60 @@ export function App({ store }: { store: Store }) {
           onDismiss={store.dismiss}
         />
 
-        <section class="panel" aria-labelledby="oscillators-heading">
-          <h2 id="oscillators-heading">Oscillators</h2>
-          {patch.oscillators.map((oscillator, index) => {
-            const id = oscillatorIds[index]!;
-            return (
-              <OscillatorCard
-                key={id}
-                id={id}
-                number={index + 1}
-                oscillator={oscillator}
-                sampleRate={sampleRate}
-                errors={errors}
-                canRemove={patch.oscillators.length > 1}
-                onChange={(change) => store.setOscillator(id, change)}
-                onError={store.setFieldError}
-                onRemove={() => focusWaveform(store.removeOscillator(id))}
+        <LibraryPanel
+          history={state.history}
+          onLoadDefault={store.loadDefault}
+          onLoadHistory={(id) => {
+            if (store.loadHistory(id)) return;
+            // The entry failed its check and was removed, so its button has gone.
+            const newest = store.get().history[0];
+            pendingFocus.current = newest ? `history-${newest.id}` : 'preset-default';
+          }}
+        />
+
+        <section class="panel preview" aria-labelledby="preview-heading">
+          <h2 id="preview-heading">Preview</h2>
+          <Waveform display={state.display} stale={blocked} />
+          <div class="button-row">
+            <ButtonTip id="play-help" help="Or press Ctrl+Enter (Cmd+Enter on a Mac) anywhere on the page.">
+              <button
+                id="play"
+                type="button"
+                class="primary"
+                aria-disabled={blocked && !playing ? 'true' : undefined}
+                aria-describedby="play-help"
+                aria-keyshortcuts="Control+Enter Meta+Enter"
+                onClick={onTogglePlay}
+              >
+                {playing ? 'Stop' : 'Play'}
+              </button>
+            </ButtonTip>
+            <ButtonTip id="randomise-help" help="Makes a new random sound effect.">
+              <button id="randomise" type="button" class="secondary" aria-describedby="randomise-help" onClick={() => store.randomise()}>
+                Randomise
+              </button>
+            </ButtonTip>
+          </div>
+          <div class="field">
+            <label class="check">
+              <input
+                id="auto-play"
+                type="checkbox"
+                aria-describedby="auto-play-help"
+                checked={state.autoPlay}
+                onChange={(e) => store.setAutoPlay(e.currentTarget.checked)}
               />
-            );
-          })}
-          <button
-            id="add-oscillator"
-            type="button"
-            aria-disabled={patch.oscillators.length >= MAX_OSCILLATORS ? 'true' : undefined}
-            aria-describedby="add-oscillator-help"
-            onClick={() => focusWaveform(store.addOscillator())}
-          >
-            Add oscillator
-          </button>
-          <p id="add-oscillator-help" class="help">
-            Mix up to {MAX_OSCILLATORS} oscillators in one sound.
-            {patch.oscillators.length >= MAX_OSCILLATORS && ' Remove one to add another.'}
-          </p>
+              Auto-play
+            </label>
+            <HelpIcon />
+            <p id="auto-play-help" class="help">
+              Plays the sound each time you change a setting.
+            </p>
+          </div>
         </section>
 
-        <NoisePanel
-          key={`noise-${revision}`}
-          noise={patch.noise}
-          error={fieldErrors['noise-gain']}
-          onChange={store.setNoise}
-          onError={(message) => store.setFieldError('noise-gain', message)}
-        />
-
-        <FilterPanel
-          key={`filter-${revision}`}
-          filter={patch.filter}
-          sampleRate={sampleRate}
-          errors={errors}
-          onEnabled={store.setFilterEnabled}
-          onChange={store.setFilter}
-          onError={store.setFieldError}
-        />
-
-        <ModulationPanel
-          patch={patch}
-          modulatorIds={modulatorIds}
-          errors={errors}
-          onAddLfo={() => {
-            const id = store.addLfo();
-            if (id !== null) focusModulator(id);
-          }}
-          onAddEnvelope={() => {
-            const id = store.addEnvelope();
-            if (id !== null) focusModulator(id);
-          }}
-          onTarget={store.setModulatorTarget}
-          onChangeLfo={store.setLfo}
-          onChangeEnvelope={store.setEnvelope}
-          onError={store.setFieldError}
-          onRemove={(id) => focusModulator(store.removeModulator(id))}
-        />
-
-        <EffectsPanel
-          patch={patch}
-          effectIds={effectIds}
-          errors={errors}
-          onAdd={(type) => {
-            const id = store.addEffect(type);
-            if (id !== null) pendingFocus.current = effectField(id, effectFields(type)[0]!);
-          }}
-          onChange={store.setEffect}
-          onError={store.setFieldError}
-          onMove={(id, by) => {
-            // Moving a card in the page can drop focus, so it is put back on the button.
-            const to = effectIds.indexOf(id) + by;
-            if (to >= 0 && to < effectIds.length) pendingFocus.current = effectField(id, by < 0 ? 'up' : 'down');
-            store.moveEffect(id, by);
-          }}
-          onRemove={(id) => {
-            const next = store.removeEffect(id);
-            const effect = next === null ? undefined : store.get().patch.effects[store.get().effectIds.indexOf(next)];
-            pendingFocus.current = next !== null && effect ? effectField(next, effectFields(effect.type)[0]!) : 'effect-type';
-          }}
-        />
-
-        <section class="panel" aria-labelledby="length-heading">
-          <h2 id="length-heading">Length</h2>
+        <section class="panel export" aria-labelledby="export-heading">
+          <h2 id="export-heading">Export</h2>
           <NumberField
             key={`duration-${revision}`}
             id="duration"
@@ -215,68 +227,6 @@ export function App({ store }: { store: Store }) {
             onChange={store.setDuration}
             onError={(message) => store.setFieldError('duration', message)}
           />
-        </section>
-
-        <LibraryPanel
-          history={state.history}
-          onLoadDefault={store.loadDefault}
-          onSavePatch={() => {
-            const invalid = store.savePatch();
-            if (invalid) document.getElementById(invalid)?.focus();
-          }}
-          onLoadPatch={(file) => void store.loadPatchFile(file, () => document.getElementById(LOAD_PATCH_INPUT)?.click())}
-          onLoadHistory={(id) => {
-            if (store.loadHistory(id)) return;
-            // The entry failed its check and was removed, so its button has gone.
-            const newest = store.get().history[0];
-            pendingFocus.current = newest ? `history-${newest.id}` : 'preset-default';
-          }}
-        />
-
-        <section class="panel" aria-labelledby="preview-heading">
-          <h2 id="preview-heading">Preview</h2>
-          <Waveform display={state.display} stale={blocked} />
-          <div class="button-row">
-            <button
-              id="play"
-              type="button"
-              class="primary"
-              aria-disabled={blocked && !playing ? 'true' : undefined}
-              aria-describedby="play-help"
-              aria-keyshortcuts="Control+Enter Meta+Enter"
-              onClick={onTogglePlay}
-            >
-              {playing ? 'Stop' : 'Play'}
-            </button>
-            <button id="randomise" type="button" class="secondary" aria-describedby="randomise-help" onClick={() => store.randomise()}>
-              Randomise
-            </button>
-          </div>
-          <p id="play-help" class="help">
-            Or press Ctrl+Enter (Cmd+Enter on a Mac) anywhere on the page.
-          </p>
-          <p id="randomise-help" class="help">
-            Makes a new random sound effect.
-          </p>
-          <div class="field">
-            <label class="check">
-              <input
-                id="auto-play"
-                type="checkbox"
-                aria-describedby="auto-play-help"
-                checked={state.autoPlay}
-                onChange={(e) => store.setAutoPlay(e.currentTarget.checked)}
-              />
-              Auto-play
-            </label>
-            <p id="auto-play-help" class="help">
-              Plays the sound each time you change a setting.
-            </p>
-          </div>
-        </section>
-
-        <section class="panel" aria-labelledby="export-heading">
-          <h2 id="export-heading">Export</h2>
           <SelectField
             id="sample-rate"
             label="Sample rate"
@@ -298,6 +248,7 @@ export function App({ store }: { store: Store }) {
           <p>Format: WAV, mono</p>
           <div class="field">
             <label for="file-name">File name</label>
+            <HelpIcon />
             <input
               id="file-name"
               type="text"
@@ -323,10 +274,111 @@ export function App({ store }: { store: Store }) {
           </button>
         </section>
 
+        <SoundDesign errors={errors}>
+          <TabPanel id="oscillators">
+            {patch.oscillators.map((oscillator, index) => {
+              const id = oscillatorIds[index]!;
+              return (
+                <OscillatorCard
+                  key={id}
+                  id={id}
+                  number={index + 1}
+                  oscillator={oscillator}
+                  sampleRate={sampleRate}
+                  errors={errors}
+                  canRemove={patch.oscillators.length > 1}
+                  onChange={(change) => store.setOscillator(id, change)}
+                  onError={store.setFieldError}
+                  onRemove={() => focusWaveform(store.removeOscillator(id))}
+                />
+              );
+            })}
+            <ButtonTip
+              id="add-oscillator-help"
+              help={
+                <>
+                  Mix up to {MAX_OSCILLATORS} oscillators in one sound.
+                  {patch.oscillators.length >= MAX_OSCILLATORS && ' Remove one to add another.'}
+                </>
+              }
+            >
+              <button
+                id="add-oscillator"
+                type="button"
+                aria-disabled={patch.oscillators.length >= MAX_OSCILLATORS ? 'true' : undefined}
+                aria-describedby="add-oscillator-help"
+                onClick={() => focusWaveform(store.addOscillator())}
+              >
+                Add oscillator
+              </button>
+            </ButtonTip>
+          </TabPanel>
+
+          <NoisePanel
+            key={`noise-${revision}`}
+            noise={patch.noise}
+            error={fieldErrors['noise-gain']}
+            onChange={store.setNoise}
+            onError={(message) => store.setFieldError('noise-gain', message)}
+          />
+
+          <FilterPanel
+            key={`filter-${revision}`}
+            filter={patch.filter}
+            sampleRate={sampleRate}
+            errors={errors}
+            onEnabled={store.setFilterEnabled}
+            onChange={store.setFilter}
+            onError={store.setFieldError}
+          />
+          <ModulationPanel
+            patch={patch}
+            modulatorIds={modulatorIds}
+            errors={errors}
+            onAddLfo={() => {
+              const id = store.addLfo();
+              if (id !== null) focusModulator(id);
+            }}
+            onAddEnvelope={() => {
+              const id = store.addEnvelope();
+              if (id !== null) focusModulator(id);
+            }}
+            onTarget={store.setModulatorTarget}
+            onChangeLfo={store.setLfo}
+            onChangeEnvelope={store.setEnvelope}
+            onError={store.setFieldError}
+            onRemove={(id) => focusModulator(store.removeModulator(id))}
+          />
+
+          <EffectsPanel
+            patch={patch}
+            effectIds={effectIds}
+            errors={errors}
+            onAdd={(type) => {
+              const id = store.addEffect(type);
+              if (id !== null) pendingFocus.current = effectField(id, effectFields(type)[0]!);
+            }}
+            onChange={store.setEffect}
+            onError={store.setFieldError}
+            onMove={(id, by) => {
+              // Moving a card in the page can drop focus, so it is put back on the button.
+              const to = effectIds.indexOf(id) + by;
+              if (to >= 0 && to < effectIds.length) pendingFocus.current = effectField(id, by < 0 ? 'up' : 'down');
+              store.moveEffect(id, by);
+            }}
+            onRemove={(id) => {
+              const next = store.removeEffect(id);
+              const effect = next === null ? undefined : store.get().patch.effects[store.get().effectIds.indexOf(next)];
+              pendingFocus.current = next !== null && effect ? effectField(next, effectFields(effect.type)[0]!) : 'effect-type';
+            }}
+          />
+        </SoundDesign>
+
         <DiagnosticsPanel
           diagnostics={state.diagnostics}
           json={store.diagnosticsJson}
           announce={(text) => store.announce(text, false)}
+          onToggle={setDiagnosticsOpen}
         />
       </main>
 

@@ -1,3 +1,5 @@
+import { HelpIcon } from './HelpIcon';
+
 interface Props<T extends string> {
   id: string;
   label: string;
@@ -15,6 +17,7 @@ export function SelectField<T extends string>(props: Props<T>) {
   return (
     <div class="field">
       <label for={id}>{label}</label>
+      <HelpIcon />
       <select
         id={id}
         aria-describedby={`${id}-help`}

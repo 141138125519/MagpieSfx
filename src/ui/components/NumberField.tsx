@@ -2,6 +2,7 @@ import { useLayoutEffect, useState } from 'preact/hooks';
 import type { Issue } from '../../core/validate';
 import { fieldMessage } from '../../errors/messages';
 import { parseNumber } from '../numbers';
+import { HelpIcon } from './HelpIcon';
 
 interface Props {
   id: string;
@@ -64,6 +65,7 @@ export function NumberField(props: Props) {
   return (
     <div class="field">
       <label for={id}>{label}</label>
+      <HelpIcon />
       <div class="number-row">
         {/* Not type="number": Chrome ignores typed letters there, so they could never be reported (A-06). */}
         <input

@@ -17,6 +17,9 @@ beforeEach(() => {
 afterEach(cleanup);
 
 const click = (name: string) => act(() => void fireEvent.click(screen.getByRole('button', { name })));
+/** Shows a Sound design tab (D-61). Its name may end with "(needs fixing)". */
+const showTab = (name: string) =>
+  act(() => void fireEvent.click(screen.getByRole('tab', { name: new RegExp(`^${name}`) })));
 const box = (id: string) => document.getElementById(id) as HTMLInputElement;
 function type(id: string, value: string) {
   act(() => void fireEvent.input(box(id), { target: { value } }));
@@ -67,6 +70,7 @@ it('checks noise volume and moves focus to it on Play', async () => {
 });
 
 it('shows filter controls only while it is on, and keeps focus on the box', async () => {
+  await showTab('Filter');
   const on = screen.getByRole('checkbox', { name: 'Use filter' });
   expect(document.getElementById('filter-frequency')).toBeNull();
   on.focus();
@@ -81,6 +85,7 @@ it('shows filter controls only while it is on, and keeps focus on the box', asyn
 });
 
 it('focuses an invalid cutoff on Play', async () => {
+  await showTab('Filter');
   await act(() => void fireEvent.click(screen.getByRole('checkbox', { name: 'Use filter' })));
   type('filter-frequency', '5');
   await click('Play');
@@ -89,6 +94,7 @@ it('focuses an invalid cutoff on Play', async () => {
 
 it.each([0, 3])('has no axe violations with %d added oscillators and an error', async (added) => {
   for (let i = 0; i < added; i++) await click('Add oscillator');
+  if (added) await showTab('Filter');
   if (added) await act(() => void fireEvent.click(screen.getByRole('checkbox', { name: 'Use filter' })));
   if (added) type('filter-q', '50');
   type('noise-gain', '2');
@@ -98,6 +104,7 @@ it.each([0, 3])('has no axe violations with %d added oscillators and an error', 
 });
 
 it('moves focus to a new LFO, then to the next card or Add after Remove', async () => {
+  await showTab('Modulation');
   await click('Add LFO');
   expect(screen.getByRole('group', { name: 'Modulator 1: LFO' })).toBeTruthy();
   const [first] = store.get().modulatorIds;
@@ -111,22 +118,26 @@ it('moves focus to a new LFO, then to the next card or Add after Remove', async 
 });
 
 it('lists only the targets the sound has, with plain names', async () => {
+  await showTab('Modulation');
   await click('Add LFO');
   const target = () => document.getElementById(`mod-${store.get().modulatorIds[0]}-target`) as HTMLSelectElement;
   const names = () => [...target().options].map((o) => o.text);
   expect(names()).toEqual(['Master volume', 'Oscillator 1 pitch', 'Oscillator 1 volume', 'Noise volume']);
   expect(target().value).toBe('oscillators.0.frequency');
+  await showTab('Filter');
   await act(() => void fireEvent.click(screen.getByRole('checkbox', { name: 'Use filter' })));
   expect(names()).toContain('Filter cutoff');
   await act(() => void fireEvent.change(target(), { target: { value: 'filter.frequency' } }));
   expect(store.get().patch.modulation[0]!.target).toBe('filter.frequency');
   // Turning the filter off removes the LFO and says so.
   await act(() => void fireEvent.click(screen.getByRole('checkbox', { name: 'Use filter' })));
+  await showTab('Modulation');
   expect(screen.queryByRole('group', { name: 'Modulator 1: LFO' })).toBeNull();
   expect(screen.getByText('Removed 1 modulator that controlled Filter cutoff.')).toBeTruthy();
 });
 
 it('checks LFO rate and focuses it on Play', async () => {
+  await showTab('Modulation');
   await click('Add LFO');
   const rate = `mod-${store.get().modulatorIds[0]}-rate`;
   type(rate, '60');
@@ -138,12 +149,14 @@ it('checks LFO rate and focuses it on Play', async () => {
 });
 
 it('keeps Add LFO focusable at the limit', async () => {
+  await showTab('Modulation');
   for (let i = 0; i < 9; i++) await click('Add LFO');
   expect(store.get().patch.modulation).toHaveLength(8);
   expect(screen.getByRole('button', { name: 'Add LFO' }).getAttribute('aria-disabled')).toBe('true');
 });
 
 it('has no axe violations with LFO cards and an error', async () => {
+  await showTab('Modulation');
   await click('Add LFO');
   await click('Add LFO');
   type(`mod-${store.get().modulatorIds[1]}-depth`, '2');
@@ -152,6 +165,7 @@ it('has no axe violations with LFO cards and an error', async () => {
 });
 
 it('adds an envelope, shows taken targets as unavailable, and hides depth on a volume', async () => {
+  await showTab('Modulation');
   await click('Add envelope');
   expect(screen.getByRole('group', { name: 'Modulator 1: Envelope' })).toBeTruthy();
   await click('Add envelope');
@@ -167,6 +181,7 @@ it('adds an envelope, shows taken targets as unavailable, and hides depth on a v
 });
 
 it('shows a too-long envelope once on its card, linked to the times, and focuses Attack', async () => {
+  await showTab('Modulation');
   await click('Add envelope');
   const [id] = store.get().modulatorIds;
   type('duration', '0.1');
@@ -186,6 +201,7 @@ it('shows a too-long envelope once on its card, linked to the times, and focuses
 });
 
 it('has no axe violations with envelope cards and a timing error', async () => {
+  await showTab('Modulation');
   await click('Add envelope');
   await click('Add envelope');
   await click('Add LFO');
@@ -195,6 +211,7 @@ it('has no axe violations with envelope cards and a timing error', async () => {
 });
 
 it('shows how many fields need fixing while a shorter sound flags an envelope', async () => {
+  await showTab('Modulation');
   await click('Add envelope');
   const messages = document.querySelector<HTMLElement>('[aria-label=Messages]')!;
   expect(messages.hidden).toBe(true);
@@ -207,6 +224,7 @@ it('shows how many fields need fixing while a shorter sound flags an envelope', 
 });
 
 it('adds an effect with the list and button, and moves focus to its first box', async () => {
+  await showTab('Effects');
   expect((document.getElementById('effect-type') as HTMLSelectElement).value).toBe('distortion');
   await click('Add effect');
   const [id] = store.get().effectIds;
@@ -215,6 +233,7 @@ it('adds an effect with the list and button, and moves focus to its first box', 
 });
 
 it('keeps focus on a Move button and marks the ends unavailable', async () => {
+  await showTab('Effects');
   await click('Add effect');
   await click('Add effect');
   const [first, second] = store.get().effectIds;
@@ -230,6 +249,7 @@ it('keeps focus on a Move button and marks the ends unavailable', async () => {
 });
 
 it('moves focus to the next effect after Remove, or the list when none are left', async () => {
+  await showTab('Effects');
   await click('Add effect');
   await click('Add effect');
   const [, second] = store.get().effectIds;
@@ -240,6 +260,7 @@ it('moves focus to the next effect after Remove, or the list when none are left'
 });
 
 it('keeps Add effect focusable at the limit, and has no axe violations with effects', async () => {
+  await showTab('Effects');
   for (let i = 0; i < 7; i++) await click('Add effect');
   expect(store.get().patch.effects).toHaveLength(6);
   expect(screen.getByRole('button', { name: 'Add effect' }).getAttribute('aria-disabled')).toBe('true');
@@ -249,6 +270,7 @@ it('keeps Add effect focusable at the limit, and has no axe violations with effe
 });
 
 it('offers all three effects and shows the right boxes on each card', async () => {
+  await showTab('Effects');
   const list = document.getElementById('effect-type') as HTMLSelectElement;
   expect([...list.options].map((o) => o.text)).toEqual(['Distortion', 'Delay', 'Reverb']);
   for (const value of ['delay', 'reverb']) {
@@ -304,7 +326,7 @@ describe('waveform', () => {
 describe('Randomise', () => {
   it('sits beside Play, keeps focus, and replaces the cards', async () => {
     const button = screen.getByRole('button', { name: 'Randomise' });
-    expect(button.parentElement).toBe(screen.getByRole('button', { name: 'Play' }).parentElement);
+    expect(button.closest('.button-row')).toBe(screen.getByRole('button', { name: 'Play' }).closest('.button-row'));
     expect(button.getAttribute('aria-describedby')).toBe('randomise-help');
     button.focus();
     type('osc-1-frequency', 'abc');
@@ -326,11 +348,9 @@ describe('Randomise', () => {
 describe('Library', () => {
   const historyButtons = () => screen.queryAllByRole('button', { name: /^Default · \d\d:\d\d:\d\d$/ });
 
-  it('sits between Length and Preview, with an empty History', () => {
-    const library = screen.getByRole('region', { name: 'Library' });
-    const length = screen.getByRole('region', { name: 'Length' });
+  it('is the left column before Preview, with an empty History', () => {
+    const library = screen.getByRole('complementary', { name: 'Library' });
     const preview = screen.getByRole('region', { name: 'Preview' });
-    expect(length.compareDocumentPosition(library) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(library.compareDocumentPosition(preview) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(screen.getByRole('heading', { name: 'Presets', level: 3 })).toBeTruthy();
     expect(screen.getByRole('list', { name: 'Presets' })).toBeTruthy();
@@ -383,11 +403,10 @@ describe('Library', () => {
 });
 
 describe('Save patch', () => {
-  it('sits in the Library under Patch files, and focuses an invalid field instead of saving', async () => {
-    const library = screen.getByRole('region', { name: 'Library' });
+  it('sits in the header, and focuses an invalid field instead of saving', async () => {
     const button = screen.getByRole('button', { name: 'Save patch' });
-    expect(library.contains(button)).toBe(true);
-    expect(screen.getByRole('heading', { name: 'Patch files', level: 3 })).toBeTruthy();
+    expect(screen.getByRole('banner').contains(button)).toBe(true);
+    expect(screen.queryByRole('heading', { name: 'Patch files' })).toBeNull();
     expect(button.getAttribute('aria-describedby')).toBe('save-patch-help');
     type('duration', 'abc');
     await click('Save patch');
@@ -416,7 +435,7 @@ describe('Load patch', () => {
 
   it('sits next to Save patch, with a hidden file input that it opens', async () => {
     const button = screen.getByRole('button', { name: 'Load patch' });
-    expect(button.parentElement).toBe(screen.getByRole('button', { name: 'Save patch' }).parentElement);
+    expect(button.closest('.header-actions')).toBe(screen.getByRole('button', { name: 'Save patch' }).closest('.header-actions'));
     expect(button.getAttribute('aria-describedby')).toBe('load-patch-help');
     const input = box('load-patch-input');
     expect(input.type).toBe('file');
@@ -434,6 +453,7 @@ describe('Load patch', () => {
     expect(store.get().patch.name).toBe('Laser zap');
     expect(box('file-name').value).toBe('laser-zap.wav');
     expect(box('duration').getAttribute('aria-invalid')).toBeNull();
+    await showTab('Filter');
     expect(screen.getByRole('group', { name: 'Filter' })).toBeTruthy();
     expect(screen.getByText('Loaded Laser zap.', { selector: '.banner p' })).toBeTruthy();
     expect(box('load-patch-input').value).toBe('');
@@ -479,7 +499,7 @@ describe('Load patch', () => {
 
   it('explains Load patch, and has no axe violations with a file error showing', async () => {
     expect(document.getElementById('load-patch-help')!.textContent).toBe(
-      'Load patch opens a saved patch file. The current sound is added to History first.',
+      'Opens a saved patch file. The current sound is added to History first.',
     );
     vi.spyOn(console, 'error').mockImplementation(() => {});
     await choose('{oops');
