@@ -4,7 +4,7 @@ import { checkFrequency, checkQ } from '../../core/validate';
 import { fromLog, roundFrequency, roundQ, toLog } from '../numbers';
 import type { FieldName } from '../store';
 import { NumberField } from './NumberField';
-import { Panel } from './Panel';
+import { TabPanel } from './SoundDesign';
 import { SelectField } from './SelectField';
 import { HelpIcon } from './HelpIcon';
 
@@ -48,7 +48,7 @@ export function FilterPanel({ filter, sampleRate, errors, onEnabled, onChange, o
   };
 
   return (
-    <Panel id="filter" title="Filter">
+    <TabPanel id="filter">
       <fieldset class="plain">
         <legend class="visually-hidden">Filter</legend>
         <div class="field">
@@ -113,6 +113,6 @@ export function FilterPanel({ filter, sampleRate, errors, onEnabled, onChange, o
           </>
         )}
       </fieldset>
-    </Panel>
+    </TabPanel>
   );
 }

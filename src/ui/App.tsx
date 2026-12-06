@@ -8,7 +8,7 @@ import { EffectsPanel } from './components/EffectsPanel';
 import { FilterPanel } from './components/FilterPanel';
 import { LibraryPanel } from './components/LibraryPanel';
 import { LOAD_PATCH_INPUT, PatchFileButtons } from './components/PatchFileButtons';
-import { Panel } from './components/Panel';
+import { SoundDesign, TabPanel } from './components/SoundDesign';
 import { ModulationPanel } from './components/ModulationPanel';
 import { NoisePanel } from './components/NoisePanel';
 import { NumberField } from './components/NumberField';
@@ -274,109 +274,105 @@ export function App({ store }: { store: Store }) {
           </button>
         </section>
 
-        <section class="sound-design" aria-label="Sound design">
-          <div class="sound-column">
-            <Panel id="oscillators" title="Oscillators">
-              {patch.oscillators.map((oscillator, index) => {
-                const id = oscillatorIds[index]!;
-                return (
-                  <OscillatorCard
-                    key={id}
-                    id={id}
-                    number={index + 1}
-                    oscillator={oscillator}
-                    sampleRate={sampleRate}
-                    errors={errors}
-                    canRemove={patch.oscillators.length > 1}
-                    onChange={(change) => store.setOscillator(id, change)}
-                    onError={store.setFieldError}
-                    onRemove={() => focusWaveform(store.removeOscillator(id))}
-                  />
-                );
-              })}
-              <ButtonTip
-                id="add-oscillator-help"
-                help={
-                  <>
-                    Mix up to {MAX_OSCILLATORS} oscillators in one sound.
-                    {patch.oscillators.length >= MAX_OSCILLATORS && ' Remove one to add another.'}
-                  </>
-                }
+        <SoundDesign errors={errors}>
+          <TabPanel id="oscillators">
+            {patch.oscillators.map((oscillator, index) => {
+              const id = oscillatorIds[index]!;
+              return (
+                <OscillatorCard
+                  key={id}
+                  id={id}
+                  number={index + 1}
+                  oscillator={oscillator}
+                  sampleRate={sampleRate}
+                  errors={errors}
+                  canRemove={patch.oscillators.length > 1}
+                  onChange={(change) => store.setOscillator(id, change)}
+                  onError={store.setFieldError}
+                  onRemove={() => focusWaveform(store.removeOscillator(id))}
+                />
+              );
+            })}
+            <ButtonTip
+              id="add-oscillator-help"
+              help={
+                <>
+                  Mix up to {MAX_OSCILLATORS} oscillators in one sound.
+                  {patch.oscillators.length >= MAX_OSCILLATORS && ' Remove one to add another.'}
+                </>
+              }
+            >
+              <button
+                id="add-oscillator"
+                type="button"
+                aria-disabled={patch.oscillators.length >= MAX_OSCILLATORS ? 'true' : undefined}
+                aria-describedby="add-oscillator-help"
+                onClick={() => focusWaveform(store.addOscillator())}
               >
-                <button
-                  id="add-oscillator"
-                  type="button"
-                  aria-disabled={patch.oscillators.length >= MAX_OSCILLATORS ? 'true' : undefined}
-                  aria-describedby="add-oscillator-help"
-                  onClick={() => focusWaveform(store.addOscillator())}
-                >
-                  Add oscillator
-                </button>
-              </ButtonTip>
-            </Panel>
+                Add oscillator
+              </button>
+            </ButtonTip>
+          </TabPanel>
 
-            <NoisePanel
-              key={`noise-${revision}`}
-              noise={patch.noise}
-              error={fieldErrors['noise-gain']}
-              onChange={store.setNoise}
-              onError={(message) => store.setFieldError('noise-gain', message)}
-            />
+          <NoisePanel
+            key={`noise-${revision}`}
+            noise={patch.noise}
+            error={fieldErrors['noise-gain']}
+            onChange={store.setNoise}
+            onError={(message) => store.setFieldError('noise-gain', message)}
+          />
 
-            <FilterPanel
-              key={`filter-${revision}`}
-              filter={patch.filter}
-              sampleRate={sampleRate}
-              errors={errors}
-              onEnabled={store.setFilterEnabled}
-              onChange={store.setFilter}
-              onError={store.setFieldError}
-            />
-          </div>
-          <div class="sound-column">
-            <ModulationPanel
-              patch={patch}
-              modulatorIds={modulatorIds}
-              errors={errors}
-              onAddLfo={() => {
-                const id = store.addLfo();
-                if (id !== null) focusModulator(id);
-              }}
-              onAddEnvelope={() => {
-                const id = store.addEnvelope();
-                if (id !== null) focusModulator(id);
-              }}
-              onTarget={store.setModulatorTarget}
-              onChangeLfo={store.setLfo}
-              onChangeEnvelope={store.setEnvelope}
-              onError={store.setFieldError}
-              onRemove={(id) => focusModulator(store.removeModulator(id))}
-            />
+          <FilterPanel
+            key={`filter-${revision}`}
+            filter={patch.filter}
+            sampleRate={sampleRate}
+            errors={errors}
+            onEnabled={store.setFilterEnabled}
+            onChange={store.setFilter}
+            onError={store.setFieldError}
+          />
+          <ModulationPanel
+            patch={patch}
+            modulatorIds={modulatorIds}
+            errors={errors}
+            onAddLfo={() => {
+              const id = store.addLfo();
+              if (id !== null) focusModulator(id);
+            }}
+            onAddEnvelope={() => {
+              const id = store.addEnvelope();
+              if (id !== null) focusModulator(id);
+            }}
+            onTarget={store.setModulatorTarget}
+            onChangeLfo={store.setLfo}
+            onChangeEnvelope={store.setEnvelope}
+            onError={store.setFieldError}
+            onRemove={(id) => focusModulator(store.removeModulator(id))}
+          />
 
-            <EffectsPanel
-              patch={patch}
-              effectIds={effectIds}
-              errors={errors}
-              onAdd={(type) => {
-                const id = store.addEffect(type);
-                if (id !== null) pendingFocus.current = effectField(id, effectFields(type)[0]!);
-              }}
-              onChange={store.setEffect}
-              onError={store.setFieldError}
-              onMove={(id, by) => {
-                // Moving a card in the page can drop focus, so it is put back on the button.
-                const to = effectIds.indexOf(id) + by;
-                if (to >= 0 && to < effectIds.length) pendingFocus.current = effectField(id, by < 0 ? 'up' : 'down');
-                store.moveEffect(id, by);
-              }}
-              onRemove={(id) => {
-                const next = store.removeEffect(id);
-                const effect = next === null ? undefined : store.get().patch.effects[store.get().effectIds.indexOf(next)];
-                pendingFocus.current = next !== null && effect ? effectField(next, effectFields(effect.type)[0]!) : 'effect-type';
-              }}
-            />
-          </div>
-        </section>
+          <EffectsPanel
+            patch={patch}
+            effectIds={effectIds}
+            errors={errors}
+            onAdd={(type) => {
+              const id = store.addEffect(type);
+              if (id !== null) pendingFocus.current = effectField(id, effectFields(type)[0]!);
+            }}
+            onChange={store.setEffect}
+            onError={store.setFieldError}
+            onMove={(id, by) => {
+              // Moving a card in the page can drop focus, so it is put back on the button.
+              const to = effectIds.indexOf(id) + by;
+              if (to >= 0 && to < effectIds.length) pendingFocus.current = effectField(id, by < 0 ? 'up' : 'down');
+              store.moveEffect(id, by);
+            }}
+            onRemove={(id) => {
+              const next = store.removeEffect(id);
+              const effect = next === null ? undefined : store.get().patch.effects[store.get().effectIds.indexOf(next)];
+              pendingFocus.current = next !== null && effect ? effectField(next, effectFields(effect.type)[0]!) : 'effect-type';
+            }}
+          />
+        </SoundDesign>
 
         <DiagnosticsPanel
           diagnostics={state.diagnostics}

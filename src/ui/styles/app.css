@@ -440,8 +440,7 @@ footer {
   grid-column: 1 / -1;
 }
 
-.layout > .panel,
-.sound-column > .panel {
+.layout > .panel {
   margin: 0;
 }
 
@@ -463,16 +462,68 @@ footer {
   margin-bottom: 0;
 }
 
-.sound-design {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 1rem;
-  align-items: start;
+/* Sound design's tabs (D-61). */
+.sound-design > h2 {
+  margin-top: 0;
 }
 
-.sound-column {
+.tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem;
+  border-bottom: 1px solid var(--border);
+}
+
+button.tab {
+  margin: 0 0 -1px;
+  padding: 0.45rem 0.9rem;
+  border: 1px solid transparent;
+  border-bottom: 0;
+  border-radius: 6px 6px 0 0;
+  background: none;
+  color: var(--muted);
+  font-weight: 600;
+}
+
+button.tab:hover {
+  color: var(--text);
+}
+
+button.tab[aria-selected='true'] {
+  border-color: var(--border);
+  background: var(--panel);
+  color: var(--text);
+  box-shadow: inset 0 3px 0 var(--accent);
+}
+
+.tab-flag {
+  color: var(--warning);
+}
+
+/* Cards sit side by side when there's room, rather than stretching across. */
+.tab-panel {
   display: grid;
-  gap: 1rem;
+  grid-template-columns: repeat(auto-fill, minmax(22rem, 1fr));
+  gap: 0 1rem;
+  align-items: start;
+  padding-top: 0.25rem;
+}
+
+.tab-panel[hidden] {
+  display: none;
+}
+
+.tab-panel > :not(.card) {
+  grid-column: 1 / -1;
+}
+
+.tab-intro {
+  margin: 0.75rem 0 0;
+}
+
+.tab-panel > fieldset.plain {
+  grid-column: 1;
+  margin-top: 0.75rem;
 }
 
 details.panel > summary,
@@ -509,8 +560,7 @@ fieldset.plain {
     display: block;
   }
 
-  .layout,
-  .sound-design {
+  .layout {
     grid-template-columns: minmax(0, 1fr);
   }
 

@@ -1,6 +1,6 @@
 import { NOISE_TYPES, type NoiseType, type Patch } from '../../core/types';
 import { GainField } from './GainField';
-import { Panel } from './Panel';
+import { TabPanel } from './SoundDesign';
 import { SelectField } from './SelectField';
 
 const NOISE_LABELS: Record<NoiseType, string> = { white: 'White', pink: 'Pink', brown: 'Brown' };
@@ -14,7 +14,7 @@ interface Props {
 
 export function NoisePanel({ noise, error, onChange, onError }: Props) {
   return (
-    <Panel id="noise" title="Noise">
+    <TabPanel id="noise">
       <fieldset class="plain">
         <legend class="visually-hidden">Noise</legend>
         <SelectField
@@ -35,6 +35,6 @@ export function NoisePanel({ noise, error, onChange, onError }: Props) {
           onError={onError}
         />
       </fieldset>
-    </Panel>
+    </TabPanel>
   );
 }

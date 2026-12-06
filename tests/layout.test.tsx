@@ -18,8 +18,10 @@ beforeEach(() => {
 afterEach(cleanup);
 
 const click = (name: string) => act(() => void fireEvent.click(screen.getByRole('button', { name })));
-const PANELS = ['Oscillators', 'Noise', 'Filter', 'Modulation', 'Effects'];
-const panel = (name: string) => document.getElementById(`${name.toLowerCase()}-panel`) as HTMLDetailsElement;
+const TABS = ['Oscillators', 'Noise', 'Filter', 'Modulation', 'Effects'];
+const panel = (name: string) => document.getElementById(`${name.toLowerCase()}-panel`)!;
+const tab = (name: string) => document.getElementById(`${name.toLowerCase()}-tab`)!;
+const shown = () => TABS.filter((name) => !panel(name).hidden);
 const diagnostics = () => document.getElementById('diagnostics') as HTMLDetailsElement;
 const toggle = () => screen.getByRole('button', { name: 'Diagnostics' });
 const axeCheck = async () => {
@@ -62,32 +64,78 @@ it('puts Duration at the top of Export, and has no Length panel', () => {
   expect(screen.queryByRole('region', { name: 'Length' })).toBeNull();
 });
 
-it('shows the Sound design panels open, in two columns, each with an h2', () => {
-  const columns = screen.getByRole('region', { name: 'Sound design' }).querySelectorAll('.sound-column');
-  expect([...columns].map((c) => [...c.children].map((p) => p.querySelector('summary h2')?.textContent))).toEqual([
-    ['Oscillators', 'Noise', 'Filter'],
-    ['Modulation', 'Effects'],
-  ]);
-  PANELS.forEach((name) => {
-    expect(panel(name).open).toBe(true);
-    expect(screen.getByRole('heading', { name, level: 2 })).toBeTruthy();
+it('puts the Sound design parts in tabs, with Oscillators shown first (D-61)', () => {
+  const region = screen.getByRole('region', { name: 'Sound design' });
+  expect(screen.getByRole('heading', { name: 'Sound design', level: 2 })).toBe(region.querySelector('h2'));
+  const list = within(region).getByRole('tablist', { name: 'Sound design' });
+  const tabs = within(list).getAllByRole('tab');
+  expect(tabs.map((t) => t.textContent)).toEqual(TABS);
+  expect(tabs.map((t) => t.getAttribute('aria-selected'))).toEqual(['true', 'false', 'false', 'false', 'false']);
+  expect(tabs.map((t) => t.tabIndex)).toEqual([0, -1, -1, -1, -1]);
+  TABS.forEach((name) => {
+    expect(tab(name).getAttribute('aria-controls')).toBe(panel(name).id);
+    expect(panel(name).getAttribute('role')).toBe('tabpanel');
+    expect(panel(name).getAttribute('aria-labelledby')).toBe(tab(name).id);
+    expect(region.contains(panel(name))).toBe(true);
   });
+  expect(shown()).toEqual(['Oscillators']);
+  expect(screen.getByRole('tabpanel', { name: 'Oscillators' })).toBe(panel('Oscillators'));
+  expect(region.querySelectorAll('details')).toHaveLength(0);
+});
+
+it('shows a tab when it is clicked', async () => {
+  await act(() => void fireEvent.click(tab('Filter')));
+  expect(shown()).toEqual(['Filter']);
+  expect(tab('Filter').getAttribute('aria-selected')).toBe('true');
+  expect(tab('Filter').tabIndex).toBe(0);
+  expect(tab('Oscillators').tabIndex).toBe(-1);
   expect(screen.getByRole('group', { name: 'Filter' })).toBeTruthy();
 });
 
-it('opens a collapsed panel when Play sends focus to a field in it', async () => {
-  await act(() => store.setFieldError('osc-1-frequency', 'Enter a number.'));
-  panel('Oscillators').open = false;
-  await click('Play');
-  expect(panel('Oscillators').open).toBe(true);
-  expect(document.activeElement?.id).toBe('osc-1-frequency');
+it('moves between tabs with the arrow keys, Home and End, showing each one', async () => {
+  const key = (key: string, extra = {}) =>
+    act(() => void fireEvent.keyDown(document.activeElement!, { key, ...extra }));
+  tab('Oscillators').focus();
+  const steps: [string, string][] = [
+    ['ArrowRight', 'Noise'],
+    ['ArrowRight', 'Filter'],
+    ['End', 'Effects'],
+    ['ArrowRight', 'Oscillators'],
+    ['ArrowLeft', 'Effects'],
+    ['ArrowLeft', 'Modulation'],
+    ['Home', 'Oscillators'],
+  ];
+  for (const [k, name] of steps) {
+    await key(k);
+    expect([k, document.activeElement]).toEqual([k, tab(name)]);
+    expect(shown()).toEqual([name]);
+  }
+  // Other keys, and arrows with Alt, are left to the browser.
+  await key('ArrowDown');
+  await key('ArrowRight', { altKey: true });
+  expect(shown()).toEqual(['Oscillators']);
 });
 
-it('opens a collapsed panel when Add puts focus on a new card', async () => {
-  panel('Modulation').open = false;
-  await click('Add LFO');
-  expect(panel('Modulation').open).toBe(true);
-  expect(document.activeElement?.id).toMatch(/^mod-\d+-target$/);
+it('shows the tab when Play sends focus to a field in a hidden one', async () => {
+  await act(() => store.setFieldError('noise-gain', 'Enter a number.'));
+  expect(shown()).toEqual(['Oscillators']);
+  await click('Play');
+  expect(shown()).toEqual(['Noise']);
+  expect(tab('Noise').getAttribute('aria-selected')).toBe('true');
+  expect(document.activeElement?.id).toBe('noise-gain');
+});
+
+it('marks each tab with a field that needs fixing', async () => {
+  const marked = () => TABS.filter((name) => tab(name).textContent!.endsWith('(needs fixing)'));
+  expect(marked()).toEqual([]);
+  await act(() => store.setFieldError('osc-1-frequency', 'Enter a number.'));
+  await act(() => store.setFieldError('noise-gain', 'Enter a number.'));
+  expect(marked()).toEqual(['Oscillators', 'Noise']);
+  expect(screen.getByRole('tab', { name: 'Noise (needs fixing)' })).toBe(tab('Noise'));
+  expect(tab('Noise').querySelector('.tab-flag')!.getAttribute('aria-hidden')).toBe('true');
+  await act(() => store.setFieldError('osc-1-frequency', null));
+  expect(marked()).toEqual(['Noise']);
+  await axeCheck();
 });
 
 it('opens Diagnostics from the header and goes to it; closing leaves focus on the button (D-53)', async () => {
@@ -118,10 +166,12 @@ it('keeps the header button in step when the panel is opened from its own summar
   expect(toggle().getAttribute('aria-expanded')).toBe('false');
 });
 
-it('has no axe violations with every panel collapsed and a field error', async () => {
+it('has no axe violations on each Sound design tab, with a field error', async () => {
   await act(() => store.setFieldError('noise-gain', 'Enter a number.'));
-  PANELS.forEach((name) => (panel(name).open = false));
-  await axeCheck();
+  for (const name of TABS) {
+    await act(() => void fireEvent.click(tab(name)));
+    await axeCheck();
+  }
 });
 
 it('lets Presets and History be collapsed, both open at first, each with its h3', async () => {
@@ -184,13 +234,15 @@ it('shows the help for buttons as tooltips, each beside an "i" icon and linked a
   const loose = [...document.querySelectorAll('.page .help')].filter(
     (h) => !h.parentElement!.matches('.tip-host, .field') && !h.classList.contains('visually-hidden'),
   );
-  expect(loose.map((h) => h.textContent)).toEqual(['Sounds you play or export appear here.']);
+  expect(loose.map((h) => h.textContent)).toEqual([
+    'Sounds you play or export appear here.',
+    'Modulators change a setting while the sound plays.',
+    'Effects change the whole sound, in order from the first to the last.',
+  ]);
 });
 
-it("shows panel introductions as tooltips in the summary, read as its description but not its name (D-60)", () => {
+it('shows panel introductions as tooltips in the summary, read as its description but not its name (D-60)', () => {
   const summaries: [string, string, string][] = [
-    ['modulation-panel', 'modulation-help', 'Modulators change a setting while the sound plays.'],
-    ['effects-panel', 'effects-help', 'Effects change the whole sound, in order from the first to the last.'],
     ['history-group', 'history-help', 'History lasts until you close the tab, and keeps the last 20 sounds.'],
     ['diagnostics', 'diagnostics-help', 'Timings from this browser, to help measure delay and render speed. They stay on this device and are cleared when you reload the page.'],
   ];
@@ -203,14 +255,31 @@ it("shows panel introductions as tooltips in the summary, read as its descriptio
     expect(tip.textContent).toBe(text);
     expect(tip.getAttribute('aria-hidden')).toBe('true');
   }
-  // No tooltip on a panel without an introduction.
-  expect(document.getElementById('oscillators-panel')!.querySelector('summary')!.getAttribute('aria-describedby')).toBeNull();
+});
+
+it('shows the Modulation and Effects introductions at the top of their tab, not as tooltips (D-61)', async () => {
+  const intros: [string, string][] = [
+    ['Modulation', 'Modulators change a setting while the sound plays.'],
+    ['Effects', 'Effects change the whole sound, in order from the first to the last.'],
+  ];
+  for (const [name, text] of intros) {
+    await act(() => void fireEvent.click(tab(name)));
+    const first = panel(name).firstElementChild!;
+    expect(first.matches('p.tab-intro')).toBe(true);
+    expect(first.textContent).toBe(text);
+    expect(first.closest('.tip-host, .field')).toBeNull();
+  }
+  for (const name of TABS) {
+    expect(tab(name).getAttribute('aria-describedby')).toBeNull();
+    expect(tab(name).parentElement!.getAttribute('role')).toBe('tablist');
+  }
+  expect(document.querySelector('[role="tablist"] .tip-icon')).toBeNull();
+  expect(panel('Oscillators').querySelector('.tab-intro')).toBeNull();
 });
 
 it("doesn't toggle a panel when its icon or tooltip is clicked", async () => {
-  const panel = document.getElementById('modulation-panel') as HTMLDetailsElement;
-  const summary = panel.querySelector('summary')!;
-  for (const el of [summary.querySelector('.tip-icon')!, document.getElementById('modulation-help')!]) {
+  const summary = diagnostics().querySelector('summary')!;
+  for (const el of [summary.querySelector('.tip-icon')!, document.getElementById('diagnostics-help')!]) {
     const click = new MouseEvent('click', { bubbles: true, cancelable: true });
     el.dispatchEvent(click);
     expect(click.defaultPrevented).toBe(true);

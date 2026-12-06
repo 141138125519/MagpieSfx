@@ -4,7 +4,7 @@ import { EFFECT_TYPES, type EffectType, type Patch } from '../../core/types';
 import type { FieldName } from '../store';
 import { EFFECT_LABELS, EffectCard } from './EffectCard';
 import { SelectField } from './SelectField';
-import { Panel } from './Panel';
+import { TabPanel } from './SoundDesign';
 import { ButtonTip } from './HelpIcon';
 
 const TYPE_HELP: Record<EffectType, string> = {
@@ -28,7 +28,7 @@ export function EffectsPanel({ patch, effectIds, errors, onAdd, onChange, onErro
   const [type, setType] = useState<EffectType>('distortion');
   const full = patch.effects.length >= MAX_EFFECTS;
   return (
-    <Panel id="effects" title="Effects" help="Effects change the whole sound, in order from the first to the last.">
+    <TabPanel id="effects">
       {patch.effects.map((effect, index) => {
         const id = effectIds[index]!;
         return (
@@ -66,6 +66,6 @@ export function EffectsPanel({ patch, effectIds, errors, onAdd, onChange, onErro
           Add effect
         </button>
       </ButtonTip>
-    </Panel>
+    </TabPanel>
   );
 }

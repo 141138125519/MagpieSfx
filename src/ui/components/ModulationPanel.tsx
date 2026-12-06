@@ -4,7 +4,7 @@ import type { Envelope, Lfo, Patch } from '../../core/types';
 import type { FieldName } from '../store';
 import { EnvelopeCard } from './EnvelopeCard';
 import { LfoCard } from './LfoCard';
-import { Panel } from './Panel';
+import { TabPanel } from './SoundDesign';
 import { ButtonTip } from './HelpIcon';
 
 interface Props {
@@ -27,7 +27,7 @@ export function ModulationPanel(props: Props) {
   const full = patch.modulation.length >= MAX_MODULATORS;
   const noTarget = targets.every((t) => envelopeTargets(patch.modulation).has(t));
   return (
-    <Panel id="modulation" title="Modulation" help="Modulators change a setting while the sound plays.">
+    <TabPanel id="modulation">
       {patch.modulation.map((modulator, index) => {
         const id = modulatorIds[index]!;
         const common = {
@@ -83,6 +83,6 @@ export function ModulationPanel(props: Props) {
           </button>
         </div>
       </ButtonTip>
-    </Panel>
+    </TabPanel>
   );
 }
