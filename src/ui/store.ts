@@ -29,7 +29,25 @@ import {
   oscillatorLimit,
   oscillatorRemoved,
 } from '../errors/messages';
-import { AudioBlockedError, AudioInitError, LivePlayer, type RenderedSound } from '../engine/live';
+import {
+  EMPTY_DIAGNOSTICS,
+  snapshotJson,
+  withExport,
+  withLiveContext,
+  withPlay,
+  withRender,
+  type Diagnostics,
+  type RenderKind,
+} from '../diagnostics/diagnostics';
+import {
+  AudioBlockedError,
+  AudioInitError,
+  LivePlayer,
+  LOOKAHEAD_SECONDS,
+  type LiveInfo,
+  type PlayRequest,
+  type RenderedSound,
+} from '../engine/live';
 import { CLIPPING_PEAK, SILENT_PEAK } from '../engine/columns';
 import { renderOffline, type RenderResult } from '../engine/offline';
 import { randomisePatch } from '../engine/randomise';
@@ -92,6 +110,18 @@ export interface State {
   announcement: { id: number; text: string; urgent: boolean };
   /** The problems dialog (E-PATCH-INVALID), while it is open. */
   problems: Problems | null;
+  /** Timings for the Diagnostics panel (FR-15). In memory only. */
+  diagnostics: Diagnostics;
+}
+
+/**
+ * What the store needs from the player. `play` resolves false if the sound
+ * was stopped before it was scheduled; `info` gives the audio device's details.
+ */
+export interface Player {
+  play(request: PlayRequest, onEnded: () => void): Promise<boolean | void>;
+  stop(): void;
+  info?(): LiveInfo | null;
 }
 
 export interface Problems {
@@ -202,7 +232,7 @@ function peakWarning(peak: number): AppError | null {
  * W-STORAGE; by default History is kept in memory only.
  */
 export function createStore(
-  player: Pick<LivePlayer, 'play' | 'stop'> = new LivePlayer(),
+  player: Player = new LivePlayer(),
   render: (patch: Patch) => Promise<RenderResult> = (p) => renderOffline(p),
   makeHistory: (onUnavailable: () => void) => History = () => createHistory({ storage: null }),
 ) {
@@ -228,6 +258,7 @@ export function createStore(
     autoPlay: false,
     announcement: { id: 0, text: '', urgent: false },
     problems: null,
+    diagnostics: EMPTY_DIAGNOSTICS,
   };
   const listeners = new Set<() => void>();
   const timers = new Map<string, ReturnType<typeof setTimeout>>();
@@ -251,6 +282,10 @@ export function createStore(
   /** Adds the current sound to History, unless it is already the newest entry (D-39). */
   function remember() {
     if (history.add(state.patch)) set({ history: [...history.entries()] });
+  }
+
+  function recordRender(kind: RenderKind, result: RenderResult) {
+    set({ diagnostics: withRender(state.diagnostics, kind, result) });
   }
 
   function announce(text: string, urgent: boolean) {
@@ -574,6 +609,7 @@ export function createStore(
       );
       return;
     }
+    recordRender('waveform', result);
     if (token !== renderToken) return;
     showRender(patch, result);
     if (playAfterRender && state.autoPlay && !firstInvalid()) void play();
@@ -600,6 +636,7 @@ export function createStore(
       clearTimeout(renderTimer);
       const token = ++renderToken;
       const result = await render(patch);
+      recordRender('play', result);
       if (token === renderToken && state.patch === patch) showRender(patch, result);
       samples = result.samples;
     }
@@ -636,13 +673,23 @@ export function createStore(
     playAfterRender = false;
     ['E-AUDIO-INIT', 'E-AUDIO-BLOCKED', 'E-RENDER-FAIL'].forEach(dismiss);
     set({ playing: true });
+    const started = performance.now();
     try {
       const { patch } = state;
+      const reused = state.display?.patch === patch;
       const sound = soundFor(patch);
       // The player may fail, or wait for audio to start, before it looks at the sound,
       // so a failed render must not count as unhandled. The player still sees it.
       sound.catch(() => {});
-      await player.play({ patch, sound }, () => set({ playing: false }));
+      const scheduled = await player.play({ patch, sound }, () => set({ playing: false }));
+      if (scheduled !== false) {
+        // The sound starts this far after it is scheduled.
+        const delayMs = performance.now() - started + LOOKAHEAD_SECONDS * 1000;
+        let diagnostics = withPlay(state.diagnostics, delayMs, reused);
+        const info = player.info?.();
+        if (info) diagnostics = withLiveContext(diagnostics, info);
+        set({ diagnostics });
+      }
     } catch (error) {
       console.error(error);
       set({ playing: false });
@@ -838,6 +885,7 @@ export function createStore(
       let rendered: RenderResult;
       try {
         rendered = await renderOffline(current);
+        recordRender('export', rendered);
       } catch (error) {
         console.error(error);
         show(
@@ -849,7 +897,18 @@ export function createStore(
         return null;
       }
       try {
+        const encodeStarted = performance.now();
         const wav = encodeWav(rendered.samples, sampleRate, bitDepth);
+        const encodeMs = performance.now() - encodeStarted;
+        set({
+          diagnostics: withExport(state.diagnostics, {
+            renderMs: rendered.renderMs,
+            encodeMs,
+            bytes: wav.byteLength,
+            sampleRate,
+            bitDepth,
+          }),
+        });
         downloadBlob(new Blob([wav], { type: 'audio/wav' }), fileName);
         const exported = banner('I-EXPORTED', { fileName, bytes: wav.byteLength, sampleRate, bitDepth });
         const warning = peakWarning(rendered.peak);
@@ -907,6 +966,9 @@ export function createStore(
     togglePlay,
     setAutoPlay,
     dismiss,
+    announce,
+    /** Copy as JSON's text (spec section 10). */
+    diagnosticsJson: () => snapshotJson(state.diagnostics, `MagpieSfx ${__APP_VERSION__}`, navigator.userAgent),
     reportUnexpected(error: unknown) {
       console.error(error);
       show(

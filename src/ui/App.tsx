@@ -3,6 +3,7 @@ import { LIMITS, MAX_OSCILLATORS } from '../core/limits';
 import { BIT_DEPTHS, SAMPLE_RATES, type BitDepth, type SampleRate } from '../core/types';
 import { checkDuration } from '../core/validate';
 import { MessageArea } from './components/MessageArea';
+import { DiagnosticsPanel } from './components/DiagnosticsPanel';
 import { EffectsPanel } from './components/EffectsPanel';
 import { FilterPanel } from './components/FilterPanel';
 import { LibraryPanel, LOAD_PATCH_INPUT } from './components/LibraryPanel';
@@ -321,6 +322,12 @@ export function App({ store }: { store: Store }) {
             Export WAV
           </button>
         </section>
+
+        <DiagnosticsPanel
+          diagnostics={state.diagnostics}
+          json={store.diagnosticsJson}
+          announce={(text) => store.announce(text, false)}
+        />
       </main>
 
       {state.problems && (

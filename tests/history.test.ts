@@ -158,7 +158,7 @@ describe('History in the store', () => {
   function setup(storage: ReturnType<typeof memoryStorage> | null = memoryStorage()) {
     const player = { play: vi.fn<(request: PlayRequest, onEnded: () => void) => Promise<void>>(() => Promise.resolve()), stop: vi.fn() };
     const render = vi.fn<(patch: Patch) => Promise<RenderResult>>(() =>
-      Promise.resolve({ samples: new Float32Array(10), peak: 0.5, renderMs: 0 }),
+      Promise.resolve({ samples: new Float32Array(10), peak: 0.5, renderMs: 0, buildMs: 0, audioSeconds: 0 }),
     );
     let n = 0;
     const store = createStore(player, render, (onUnavailable) =>

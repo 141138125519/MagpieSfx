@@ -157,7 +157,7 @@ describe('LivePlayer', () => {
     await vi.advanceTimersByTimeAsync(0);
     player.stop();
     fail(new Error('render'));
-    await expect(playing).resolves.toBeUndefined();
+    await expect(playing).resolves.toBe(false);
     expect(context().noises).toHaveLength(0);
   });
 
@@ -256,7 +256,7 @@ describe('preview actions', () => {
       }),
       stop: vi.fn(),
     };
-    const render = vi.fn<(patch: Patch) => Promise<RenderResult>>(() => Promise.resolve({ samples: new Float32Array(10), peak: 0.5, renderMs: 0 }));
+    const render = vi.fn<(patch: Patch) => Promise<RenderResult>>(() => Promise.resolve({ samples: new Float32Array(10), peak: 0.5, renderMs: 0, buildMs: 0, audioSeconds: 0 }));
     return { player, render, store: createStore(player, render), end: () => end() };
   };
   const codes = (store: ReturnType<typeof createStore>) => store.get().banners.map((b) => b.code);

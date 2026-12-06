@@ -7,7 +7,7 @@ import { App } from '../src/ui/App';
 import { createStore, type Store } from '../src/ui/store';
 
 const player = { play: vi.fn(() => Promise.resolve()), stop: vi.fn() };
-const fakeRender = vi.fn(() => Promise.resolve({ samples: new Float32Array(22050), peak: 10 ** (-3.1 / 20), renderMs: 1 }));
+const fakeRender = vi.fn(() => Promise.resolve({ samples: new Float32Array(22050), peak: 10 ** (-3.1 / 20), renderMs: 1, buildMs: 0, audioSeconds: 0 }));
 let store: Store;
 
 beforeEach(() => {

@@ -63,7 +63,7 @@ describe('background render', () => {
   });
   afterEach(() => vi.useRealTimers());
 
-  const result = (peak: number): RenderResult => ({ samples: new Float32Array(22050), peak, renderMs: 1 });
+  const result = (peak: number): RenderResult => ({ samples: new Float32Array(22050), peak, renderMs: 1, buildMs: 0, audioSeconds: 0 });
 
   function setup(peak = 0.5) {
     const player = { play: vi.fn(() => Promise.resolve()), stop: vi.fn() };

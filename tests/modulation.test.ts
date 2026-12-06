@@ -310,7 +310,7 @@ describe('LFOs in the store', () => {
   });
 
   it('changes an LFO and plays it with Auto-play', async () => {
-    const store = createStore(player, () => Promise.resolve({ samples: new Float32Array(10), peak: 0.5, renderMs: 0 }));
+    const store = createStore(player, () => Promise.resolve({ samples: new Float32Array(10), peak: 0.5, renderMs: 0, buildMs: 0, audioSeconds: 0 }));
     const id = store.addLfo()!;
     store.setAutoPlay(true);
     store.setLfo(id, { target: 'master.gain', rate: 4 });

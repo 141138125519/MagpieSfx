@@ -359,7 +359,7 @@ describe('effects in the store', () => {
   });
 
   it('plays a change with Auto-play, after the waveform render, and Load Default removes every effect', async () => {
-    const store = createStore(player, () => Promise.resolve({ samples: new Float32Array(10), peak: 0.5, renderMs: 0 }));
+    const store = createStore(player, () => Promise.resolve({ samples: new Float32Array(10), peak: 0.5, renderMs: 0, buildMs: 0, audioSeconds: 0 }));
     const id = store.addEffect('distortion')!;
     store.setAutoPlay(true);
     store.setEffect(id, { mix: 1 });
