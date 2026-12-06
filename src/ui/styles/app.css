@@ -461,12 +461,22 @@ footer {
   gap: 1rem;
 }
 
-details.panel > summary {
+details.panel > summary,
+.library-group > summary {
   cursor: pointer;
 }
 
-details.panel > summary h2 {
+details.panel > summary h2,
+.library-group > summary h3 {
   display: inline;
+}
+
+.library-group {
+  margin-top: 0.75rem;
+}
+
+.library-group > summary h3 {
+  margin: 0;
 }
 
 details.panel[open] > summary {

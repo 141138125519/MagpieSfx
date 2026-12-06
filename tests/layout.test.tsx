@@ -123,3 +123,27 @@ it('has no axe violations with every panel collapsed and a field error', async (
   PANELS.forEach((name) => (panel(name).open = false));
   await axeCheck();
 });
+
+it('lets Presets and History be collapsed, both open at first, each with its h3', async () => {
+  for (const [id, name] of [
+    ['presets-group', 'Presets'],
+    ['history-group', 'History'],
+  ] as const) {
+    const group = document.getElementById(id) as HTMLDetailsElement;
+    expect(group.open).toBe(true);
+    expect(group.closest('aside')).toBeTruthy();
+    expect(group.querySelector('summary h3')?.textContent).toBe(name);
+    expect(screen.getByRole('heading', { name, level: 3 })).toBeTruthy();
+  }
+  await click('Play');
+  await click('Stop');
+  expect(within(document.getElementById('history-group')!).getByRole('list', { name: 'History' })).toBeTruthy();
+});
+
+it('has no axe violations with Presets and History collapsed', async () => {
+  await click('Play');
+  await click('Stop');
+  (document.getElementById('presets-group') as HTMLDetailsElement).open = false;
+  (document.getElementById('history-group') as HTMLDetailsElement).open = false;
+  await axeCheck();
+});
