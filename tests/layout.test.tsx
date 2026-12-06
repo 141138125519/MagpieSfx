@@ -147,3 +147,41 @@ it('has no axe violations with Presets and History collapsed', async () => {
   (document.getElementById('history-group') as HTMLDetailsElement).open = false;
   await axeCheck();
 });
+
+it("shows Export's help texts as tooltips, still linked as descriptions (D-59)", () => {
+  const exportSection = screen.getByRole('region', { name: 'Export' });
+  expect(exportSection.classList.contains('tips')).toBe(true);
+  for (const id of ['duration', 'sample-rate', 'bit-depth', 'file-name']) {
+    const help = document.getElementById(`${id}-help`)!;
+    expect(help.parentElement?.classList.contains('field')).toBe(true);
+    expect(exportSection.contains(help)).toBe(true);
+    expect(document.getElementById(id)!.getAttribute('aria-describedby')).toContain(`${id}-help`);
+  }
+  // Only Export: other fields keep their help text in view.
+  expect(document.getElementById('osc-1-frequency-help')!.closest('.tips')).toBeNull();
+});
+
+it('hides a tooltip with Escape until focus or the pointer leaves its field', () => {
+  const box = document.getElementById('file-name')!;
+  const field = box.closest('.field')!;
+  box.focus();
+  fireEvent.keyDown(box, { key: 'Escape' });
+  expect(field.classList.contains('tip-dismissed')).toBe(true);
+  // Moving within the field keeps it hidden.
+  fireEvent.mouseOut(box, { relatedTarget: field.querySelector('label') });
+  expect(field.classList.contains('tip-dismissed')).toBe(true);
+  fireEvent.focusOut(box, { relatedTarget: document.getElementById('export') });
+  expect(field.classList.contains('tip-dismissed')).toBe(false);
+
+  fireEvent.keyDown(box, { key: 'Escape' });
+  fireEvent.mouseOut(box, { relatedTarget: document.body });
+  expect(field.classList.contains('tip-dismissed')).toBe(false);
+});
+
+it('restores the last value as well when Escape is pressed in Duration', () => {
+  const box = document.getElementById('duration') as HTMLInputElement;
+  act(() => void fireEvent.input(box, { target: { value: '9' } }));
+  act(() => void fireEvent.keyDown(box, { key: 'Escape' }));
+  expect(box.value).toBe('0.50');
+  expect(box.closest('.field')!.classList.contains('tip-dismissed')).toBe(true);
+});

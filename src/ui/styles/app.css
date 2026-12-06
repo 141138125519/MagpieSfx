@@ -524,3 +524,35 @@ fieldset.plain {
     margin-left: 0;
   }
 }
+
+/* Export's help texts are tooltips, shown on hover or focus (D-59). They stay
+   while the pointer is over them, and Escape hides them (WCAG 1.4.13). */
+.tips .field {
+  position: relative;
+}
+
+.tips .field > .help {
+  display: none;
+  position: absolute;
+  top: 100%;
+  left: 0;
+  z-index: 10;
+  width: max-content;
+  max-width: 18rem;
+  margin: 0;
+  padding: 0.4rem 0.6rem;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--panel);
+  color: var(--text);
+  box-shadow: 0 4px 12px rgb(0 0 0 / 25%);
+}
+
+.tips .field:hover > .help,
+.tips .field:focus-within > .help {
+  display: block;
+}
+
+.tips .field.tip-dismissed > .help {
+  display: none;
+}

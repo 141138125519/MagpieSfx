@@ -80,6 +80,20 @@ export function App({ store }: { store: Store }) {
 
   const [diagnosticsOpen, setDiagnosticsOpen] = useState(false);
 
+  /**
+   * Export's help texts show as tooltips on hover or focus (D-59). Escape
+   * hides the open one, as WCAG 1.4.13 asks, until the pointer or focus leaves its field.
+   */
+  function hideTipOnEscape(event: KeyboardEvent) {
+    if (event.key === 'Escape') (event.target as HTMLElement).closest('.field')?.classList.add('tip-dismissed');
+  }
+
+  function showTipAgain(event: FocusEvent | MouseEvent) {
+    const field = (event.target as HTMLElement).closest('.field');
+    const next = event.relatedTarget as Node | null;
+    if (field && !(next && field.contains(next))) field.classList.remove('tip-dismissed');
+  }
+
   /** Opening goes to the panel; closing leaves focus on the button (D-53). */
   function toggleDiagnostics() {
     const panel = document.getElementById('diagnostics') as HTMLDetailsElement | null;
@@ -195,7 +209,13 @@ export function App({ store }: { store: Store }) {
           </div>
         </section>
 
-        <section class="panel export" aria-labelledby="export-heading">
+        <section
+          class="panel export tips"
+          aria-labelledby="export-heading"
+          onKeyDown={hideTipOnEscape}
+          onFocusOut={showTipAgain}
+          onMouseOut={showTipAgain}
+        >
           <h2 id="export-heading">Export</h2>
           <NumberField
             key={`duration-${revision}`}
