@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Patch } from '../src/core/types';
+import type { PlayRequest } from '../src/engine/live';
 import type { RenderResult } from '../src/engine/offline';
 import { randomisePatch } from '../src/engine/randomise';
 import { loadDefaultPreset } from '../src/presets';
@@ -155,7 +156,7 @@ describe('History in the store', () => {
   afterEach(() => vi.useRealTimers());
 
   function setup(storage: ReturnType<typeof memoryStorage> | null = memoryStorage()) {
-    const player = { play: vi.fn<(patch: Patch, onEnded: () => void) => Promise<void>>(() => Promise.resolve()), stop: vi.fn() };
+    const player = { play: vi.fn<(request: PlayRequest, onEnded: () => void) => Promise<void>>(() => Promise.resolve()), stop: vi.fn() };
     const render = vi.fn<(patch: Patch) => Promise<RenderResult>>(() =>
       Promise.resolve({ samples: new Float32Array(10), peak: 0.5, renderMs: 0 }),
     );
@@ -246,7 +247,7 @@ describe('History in the store', () => {
     store.loadDefault();
     await vi.advanceTimersByTimeAsync(0);
     expect(player.play).toHaveBeenCalledTimes(2);
-    expect(player.play.mock.calls[1]![0].oscillators[0]!.frequency).toBe(440);
+    expect(player.play.mock.calls[1]![0].patch.oscillators[0]!.frequency).toBe(440);
   });
 
   it('removes a bad entry quietly when it is loaded', () => {

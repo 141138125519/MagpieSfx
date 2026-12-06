@@ -4,6 +4,7 @@ import * as migrate from '../src/core/migrate';
 import { MigrateError, migratePatch } from '../src/core/migrate';
 import type { Patch } from '../src/core/types';
 import { validatePatch } from '../src/core/validate';
+import type { PlayRequest } from '../src/engine/live';
 import type { RenderResult } from '../src/engine/offline';
 import { BANNER_SEVERITY, type BannerCode } from '../src/errors/appError';
 import { banner, issueMessage, problemsTitle } from '../src/errors/messages';
@@ -71,7 +72,7 @@ describe('naming and Save patch in the store', () => {
   afterEach(() => vi.useRealTimers());
 
   function setup() {
-    const player = { play: vi.fn<(patch: Patch, onEnded: () => void) => Promise<void>>(() => Promise.resolve()), stop: vi.fn() };
+    const player = { play: vi.fn<(request: PlayRequest, onEnded: () => void) => Promise<void>>(() => Promise.resolve()), stop: vi.fn() };
     const render = vi.fn<(patch: Patch) => Promise<RenderResult>>(() =>
       Promise.resolve({ samples: new Float32Array(10), peak: 0.5, renderMs: 0 }),
     );
@@ -361,7 +362,7 @@ describe('Load patch in the store', () => {
   afterEach(() => vi.useRealTimers());
 
   function setup() {
-    const player = { play: vi.fn<(patch: Patch, onEnded: () => void) => Promise<void>>(() => Promise.resolve()), stop: vi.fn() };
+    const player = { play: vi.fn<(request: PlayRequest, onEnded: () => void) => Promise<void>>(() => Promise.resolve()), stop: vi.fn() };
     const render = vi.fn<(patch: Patch) => Promise<RenderResult>>(() =>
       Promise.resolve({ samples: new Float32Array(10), peak: 0.5, renderMs: 0 }),
     );
@@ -403,7 +404,7 @@ describe('Load patch in the store', () => {
     );
     await vi.advanceTimersByTimeAsync(0);
     expect(player.play).toHaveBeenCalledTimes(1);
-    expect(player.play.mock.calls[0]![0].name).toBe('Retro blip');
+    expect(player.play.mock.calls[0]![0].patch.name).toBe('Retro blip');
   });
 
   it('gives back the same sound and name after Save patch and Load patch', async () => {

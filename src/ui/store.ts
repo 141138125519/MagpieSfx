@@ -3,7 +3,7 @@ import { MAX_EFFECTS, MAX_MODULATORS, MAX_OSCILLATORS } from '../core/limits';
 import { defaultWavName, normaliseWavName } from '../core/slug';
 import { envelopeTargets, isAmplitude, targetLabel, targetsFor, withoutFilter, withoutOscillator, type Pruned } from '../core/targets';
 import type { Effect, EffectType, Envelope, Lfo, Oscillator, Patch } from '../core/types';
-import { checkEnvelopeTiming, EFFECT_FIELDS } from '../core/validate';
+import { checkEnvelopeTiming, checkFrequency, EFFECT_FIELDS } from '../core/validate';
 import type { AppError } from '../errors/appError';
 import {
   banner,
@@ -29,12 +29,12 @@ import {
   oscillatorLimit,
   oscillatorRemoved,
 } from '../errors/messages';
-import { AudioBlockedError, AudioInitError, LivePlayer } from '../engine/live';
+import { AudioBlockedError, AudioInitError, LivePlayer, type RenderedSound } from '../engine/live';
 import { CLIPPING_PEAK, SILENT_PEAK } from '../engine/columns';
 import { renderOffline, type RenderResult } from '../engine/offline';
 import { randomisePatch } from '../engine/randomise';
 import { downloadBlob } from '../export/download';
-import { encodeWav } from '../export/wav';
+import { encodeWav, quantise } from '../export/wav';
 import { loadDefaultPreset } from '../presets';
 import { createHistory, historyLabel, type History, type HistoryEntry } from '../storage/history';
 import { nameFromFileName, patchFileName, readPatchFile, serialisePatch } from '../storage/patchFile';
@@ -138,19 +138,34 @@ function fieldOrder(state: State): FieldName[] {
 }
 
 /**
- * Every error on the page. Envelope timing errors are worked out from the
- * patch, so a duration change flags or clears them by itself (D-13).
+ * The errors worked out from the patch rather than typed in a field (D-13):
+ * envelopes longer than the sound, and frequencies or a filter cutoff at or
+ * above half the sample rate (D-48). A change to the duration or the sample
+ * rate flags or clears them by itself.
  */
-export function pageErrors(state: State): Record<FieldName, string> {
-  const errors = { ...state.fieldErrors };
-  state.patch.modulation.forEach((m, i) => {
-    const issue = m.source === 'envelope' && checkEnvelopeTiming(m, state.patch.duration);
+function patchErrors(state: State): Record<FieldName, string> {
+  const { patch } = state;
+  const { sampleRate } = patch.export;
+  const errors: Record<FieldName, string> = {};
+  patch.oscillators.forEach((osc, i) => {
+    const issue = checkFrequency(osc.frequency, sampleRate);
+    if (issue) errors[oscillatorField(state.oscillatorIds[i]!, 'frequency')] = fieldMessage(issue);
+  });
+  const cutoff = patch.filter && checkFrequency(patch.filter.frequency, sampleRate, '$.filter.frequency', 'cutoff');
+  if (cutoff) errors['filter-frequency'] = fieldMessage(cutoff);
+  patch.modulation.forEach((m, i) => {
+    const issue = m.source === 'envelope' && checkEnvelopeTiming(m, patch.duration);
     if (issue) errors[modulatorField(state.modulatorIds[i]!, 'timing')] = fieldMessage(issue);
   });
   return errors;
 }
 
-const timingErrors = (errors: Record<FieldName, string>) => Object.keys(errors).filter((f) => f.endsWith('-timing')).length;
+/** Every error on the page. What was typed in a field comes first. */
+export function pageErrors(state: State): Record<FieldName, string> {
+  return { ...patchErrors(state), ...state.fieldErrors };
+}
+
+const patchErrorCount = (state: State) => Object.keys(patchErrors(state)).length;
 
 /**
  * How many fields need fixing, shown while an edit has made another field
@@ -158,8 +173,7 @@ const timingErrors = (errors: Record<FieldName, string>) => Object.keys(errors).
  * Null when there is no such error.
  */
 export function fixCount(state: State): number | null {
-  const errors = pageErrors(state);
-  return timingErrors(errors) > 0 ? Object.keys(errors).length : null;
+  return patchErrorCount(state) > 0 ? Object.keys(pageErrors(state)).length : null;
 }
 
 /** Shrinks a new envelope's times to fit a short sound, never past it. */
@@ -498,11 +512,20 @@ export function createStore(
   }
 
   /** A shorter sound can make envelopes too long, so new problems are announced. */
+  /** Changes the patch, and says how many fields need fixing if that flags more of them (D-13). */
+  function changeAndCount(change: Partial<Patch>) {
+    const before = patchErrorCount(state);
+    changePatch(change);
+    if (patchErrorCount(state) > before) announce(fieldsToFix(Object.keys(pageErrors(state)).length), false);
+  }
+
   function setDuration(duration: number) {
-    const before = timingErrors(pageErrors(state));
-    changePatch({ duration });
-    const errors = pageErrors(state);
-    if (timingErrors(errors) > before) announce(fieldsToFix(Object.keys(errors).length), false);
+    changeAndCount({ duration });
+  }
+
+  /** The sample rate and bit depth (FR-13). A lower rate can flag frequencies (D-48). */
+  function setExport(change: Partial<Patch['export']>) {
+    changeAndCount({ export: { ...state.patch.export, ...change } });
   }
 
   /** `also` is for state that has to change at the same moment as the patch. */
@@ -552,11 +575,35 @@ export function createStore(
       return;
     }
     if (token !== renderToken) return;
+    showRender(patch, result);
+    if (playAfterRender && state.autoPlay && !firstInvalid()) void play();
+    playAfterRender = false;
+  }
+
+  /** Puts a render on the waveform display, with its peak warning. */
+  function showRender(patch: Patch, result: RenderResult) {
     dismiss('E-RENDER-FAIL');
     set({ display: { samples: result.samples, peak: result.peak, sampleRate: patch.export.sampleRate, patch } });
     showPeakWarning(peakWarning(result.peak));
-    if (playAfterRender && state.autoPlay && !firstInvalid()) void play();
-    playAfterRender = false;
+  }
+
+  /**
+   * The sound Play plays, rounded to the bit depth (D-46). It reuses the
+   * waveform's render when that is up to date. Otherwise it renders at once,
+   * instead of waiting for the background render, and shows the result.
+   */
+  async function soundFor(patch: Patch): Promise<RenderedSound> {
+    const { sampleRate, bitDepth } = patch.export;
+    let samples: Float32Array;
+    if (state.display?.patch === patch) samples = state.display.samples;
+    else {
+      clearTimeout(renderTimer);
+      const token = ++renderToken;
+      const result = await render(patch);
+      if (token === renderToken && state.patch === patch) showRender(patch, result);
+      samples = result.samples;
+    }
+    return { samples: quantise(samples, bitDepth), sampleRate };
   }
 
   /**
@@ -590,7 +637,12 @@ export function createStore(
     ['E-AUDIO-INIT', 'E-AUDIO-BLOCKED', 'E-RENDER-FAIL'].forEach(dismiss);
     set({ playing: true });
     try {
-      await player.play(state.patch, () => set({ playing: false }));
+      const { patch } = state;
+      const sound = soundFor(patch);
+      // The player may fail, or wait for audio to start, before it looks at the sound,
+      // so a failed render must not count as unhandled. The player still sees it.
+      sound.catch(() => {});
+      await player.play({ patch, sound }, () => set({ playing: false }));
     } catch (error) {
       console.error(error);
       set({ playing: false });
@@ -840,6 +892,7 @@ export function createStore(
     setFilterEnabled,
     setFilter,
     setDuration,
+    setExport,
     setFileName: (fileName: string) => set({ fileName }),
     commitFileName,
     savePatch,

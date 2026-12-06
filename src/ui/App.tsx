@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
 import { LIMITS, MAX_OSCILLATORS } from '../core/limits';
+import { BIT_DEPTHS, SAMPLE_RATES, type BitDepth, type SampleRate } from '../core/types';
 import { checkDuration } from '../core/validate';
 import { MessageArea } from './components/MessageArea';
 import { EffectsPanel } from './components/EffectsPanel';
@@ -9,12 +10,30 @@ import { ModulationPanel } from './components/ModulationPanel';
 import { NoisePanel } from './components/NoisePanel';
 import { NumberField } from './components/NumberField';
 import { OscillatorCard } from './components/OscillatorCard';
+import { SelectField } from './components/SelectField';
 import { ProblemsDialog } from './components/ProblemsDialog';
 import { Waveform } from './components/Waveform';
 import { roundDuration } from './numbers';
 import { effectField, effectFields, fixCount, modulatorField, oscillatorField, pageErrors, type Store } from './store';
 
 const { duration: DUR } = LIMITS;
+
+/** The lists' labels, with short hints (D-47). */
+const SAMPLE_RATE_LABELS: Record<`${SampleRate}`, string> = {
+  '8000': '8000 Hz (telephone)',
+  '11025': '11025 Hz (early games)',
+  '22050': '22050 Hz (retro)',
+  '44100': '44100 Hz (CD quality, default)',
+  '48000': '48000 Hz (video)',
+  '96000': '96000 Hz (studio)',
+};
+
+const BIT_DEPTH_LABELS: Record<`${BitDepth}`, string> = {
+  '8': '8-bit (retro, noisy)',
+  '16': '16-bit (CD quality, default)',
+  '24': '24-bit (studio)',
+  '32': '32-bit (largest files)',
+};
 
 export function App({ store }: { store: Store }) {
   const [state, setState] = useState(store.get);
@@ -94,7 +113,7 @@ export function App({ store }: { store: Store }) {
                 number={index + 1}
                 oscillator={oscillator}
                 sampleRate={sampleRate}
-                errors={fieldErrors}
+                errors={errors}
                 canRemove={patch.oscillators.length > 1}
                 onChange={(change) => store.setOscillator(id, change)}
                 onError={store.setFieldError}
@@ -129,7 +148,7 @@ export function App({ store }: { store: Store }) {
           key={`filter-${revision}`}
           filter={patch.filter}
           sampleRate={sampleRate}
-          errors={fieldErrors}
+          errors={errors}
           onEnabled={store.setFilterEnabled}
           onChange={store.setFilter}
           onError={store.setFieldError}
@@ -257,9 +276,25 @@ export function App({ store }: { store: Store }) {
 
         <section class="panel" aria-labelledby="export-heading">
           <h2 id="export-heading">Export</h2>
-          <p>
-            Format: WAV, {sampleRate} Hz, {bitDepth}-bit, mono
-          </p>
+          <SelectField
+            id="sample-rate"
+            label="Sample rate"
+            help="Samples per second. Lower rates sound duller and more retro, and make smaller files. Every frequency must stay below half this rate."
+            value={`${sampleRate}`}
+            options={SAMPLE_RATES.map((r) => `${r}` as const)}
+            optionLabels={SAMPLE_RATE_LABELS}
+            onChange={(value) => store.setExport({ sampleRate: Number(value) as SampleRate })}
+          />
+          <SelectField
+            id="bit-depth"
+            label="Bit depth"
+            help="How finely each sample is stored. Lower depths add hiss and sound more retro."
+            value={`${bitDepth}`}
+            options={BIT_DEPTHS.map((d) => `${d}` as const)}
+            optionLabels={BIT_DEPTH_LABELS}
+            onChange={(value) => store.setExport({ bitDepth: Number(value) as BitDepth })}
+          />
+          <p>Format: WAV, mono</p>
           <div class="field">
             <label for="file-name">File name</label>
             <input
